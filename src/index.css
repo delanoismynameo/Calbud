@@ -64,3 +64,15 @@ body {
   background-color: var(--c-cream);
   color: var(--c-ink);
 }
+
+/* Connect Four: a disc that just landed drops in from above the board. */
+@keyframes c4-drop {
+  from { transform: translateY(-700%); }
+  to { transform: translateY(0); }
+}
+.c4-drop {
+  animation: c4-drop 0.35s cubic-bezier(0.3, 0.7, 0.4, 1.2) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .c4-drop { animation: none; }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, emptyBoard, findWinLine, isBoardFull, other, type Board, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, emptyBoard, findWinLine, isBoardFull, other, similarColors, C4_PALETTE, type Board, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -132,5 +132,35 @@ describe('applyMove', () => {
 describe('findWinLine', () => {
   it('returns null on an empty cell', () => {
     expect(findWinLine(emptyBoard(), 3, 3)).toBeNull()
+  })
+})
+
+describe('similarColors', () => {
+  it('flags the same colour', () => {
+    expect(similarColors('#6366f1', '#6366f1')).toBe(true)
+  })
+
+  it('flags purple next to blue', () => {
+    expect(similarColors('#6366f1', '#3b82f6')).toBe(true)
+  })
+
+  it('does not flag clearly different colours', () => {
+    expect(similarColors('#6366f1', '#10b981')).toBe(false)
+    expect(similarColors('#ef4444', '#3b82f6')).toBe(false)
+  })
+
+  it('does not flag malformed input', () => {
+    expect(similarColors('not a color', '#6366f1')).toBe(false)
+  })
+})
+
+describe('defaultGameColors', () => {
+  it('keeps the Calbud colours when they differ', () => {
+    expect(defaultGameColors('#6366f1', '#10b981')).toEqual(['#6366f1', '#10b981'])
+  })
+
+  it('falls back to red and blue when they are too similar', () => {
+    expect(defaultGameColors('#6366f1', '#3b82f6')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
+    expect(defaultGameColors('#ef4444', '#dc2626')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
   })
 })

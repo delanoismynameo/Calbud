@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { Board, GameStatus, Player } from './connect4'
+import type { Board, DiscColors, GameStatus, Player } from './connect4'
 
 // One shared game row per household: both players read and update the same row.
 export interface Connect4Game {
@@ -11,6 +11,9 @@ export interface Connect4Game {
   status: GameStatus
   winner: Player | null
   win_line: number[] | null
+  wins_one: number
+  wins_two: number
+  colors: DiscColors
   updated_at: string
 }
 

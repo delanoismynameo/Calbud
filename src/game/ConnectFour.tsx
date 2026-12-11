@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
-import { applyMove, COLS, emptyBoard, other, ROWS, type Player } from './connect4'
+import { applyMove, C4_PALETTE, COLS, defaultGameColors, emptyBoard, other, ROWS, type Board, type DiscColors, type Player } from './connect4'
 import { saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
 
@@ -22,6 +22,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const myPlayer: Player = game ? (game.player_one === me.id ? 0 : 1) : 0
   const myTurn = !!game && game.status === 'playing' && game.turn === myPlayer && !busy
 
+  // The win tally, seen from my side: wins for me and for the partner.
+  const winsMe = game ? (myPlayer === 0 ? game.wins_one : game.wins_two) : 0
+  const winsThem = game ? (myPlayer === 0 ? game.wins_two : game.wins_one) : 0
+  const tallyText = game
+    ? `${myPlayer === 0 ? me.display_name : partner.display_name} ${myPlayer === 0 ? game.wins_one : game.wins_two} – ${myPlayer === 0 ? game.wins_two : game.wins_one} ${myPlayer === 0 ? partner.display_name : me.display_name}`
+    : null
+
   const statusText = !game
     ? null
     : game.status === 'won'
@@ -32,14 +39,49 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           ? 'Your turn'
           : `${partner.display_name}'s turn`
 
+  // Disc colours: a colour picked in the game wins; otherwise the two people's
+  // Calbud colours, or red/blue when those are too similar to tell apart.
+  const [calbudA, calbudB] = defaultGameColors(me.color, partner.color)
+  const discColor = (player: Player): string => {
+    const picked = game?.colors?.[player]
+    return picked ?? (player === 0 ? calbudA : calbudB)
+  }
+
+  // Cells that just got a disc, so they can animate dropping in. The previous
+  // board is kept in a ref: first load shows no animation, only changes do.
+  const prevCells = useRef<Board | null>(null)
+  const dropping = useMemo(() => {
+    const set = new Set<number>()
+    if (prevCells.current && game) {
+      for (let i = 0; i < game.cells.length; i++) {
+        if (game.cells[i] !== null && prevCells.current[i] === null) set.add(i)
+      }
+    }
+    return set
+  }, [game?.cells])
+  useEffect(() => {
+    prevCells.current = game ? [...game.cells] : null
+  }, [game?.cells])
+
   // Show the new state right away; realtime keeps the other phone in step.
   const showGame = (next: Connect4Game) => {
     queryClient.setQueryData(['connect4', householdId], next)
   }
 
-  const startGame = async () => {
+  const persist = async (next: Connect4Game, failMessage: string) => {
     setBusy(true)
     setSaveError(null)
+    try {
+      await saveConnect4Game(next)
+      showGame(next)
+    } catch {
+      setSaveError(failMessage)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startGame = async () => {
     const next: Connect4Game = {
       household_id: householdId,
       player_one: me.id,
@@ -49,43 +91,31 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       status: 'playing',
       winner: null,
       win_line: null,
+      wins_one: 0,
+      wins_two: 0,
+      colors: {},
       updated_at: new Date().toISOString(),
     }
-    try {
-      await saveConnect4Game(next)
-      showGame(next)
-    } catch {
-      setSaveError('Could not start the game. Try again.')
-    } finally {
-      setBusy(false)
-    }
+    await persist(next, 'Could not start the game. Try again.')
   }
 
   const drop = async (col: number) => {
     if (!game || !myTurn) return
     const outcome = applyMove(game.cells, col, myPlayer)
     if (!outcome) return
+    const winner = outcome.winner
     const next: Connect4Game = {
-      household_id: householdId,
-      player_one: game.player_one,
+      ...game,
       cells: outcome.board,
-      started_by: game.started_by,
       turn: outcome.nextTurn,
       status: outcome.status,
-      winner: outcome.winner,
+      winner,
       win_line: outcome.winLine,
+      wins_one: game.wins_one + (winner === 0 ? 1 : 0),
+      wins_two: game.wins_two + (winner === 1 ? 1 : 0),
       updated_at: new Date().toISOString(),
     }
-    setBusy(true)
-    setSaveError(null)
-    try {
-      await saveConnect4Game(next)
-      showGame(next)
-    } catch {
-      setSaveError('Could not make that move. Try again.')
-    } finally {
-      setBusy(false)
-    }
+    await persist(next, 'Could not make that move. Try again.')
   }
 
   const newGame = async () => {
@@ -102,16 +132,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       win_line: null,
       updated_at: new Date().toISOString(),
     }
-    setBusy(true)
-    setSaveError(null)
-    try {
-      await saveConnect4Game(next)
-      showGame(next)
-    } catch {
-      setSaveError('Could not start a new game. Try again.')
-    } finally {
-      setBusy(false)
-    }
+    await persist(next, 'Could not start a new game. Try again.')
+  }
+
+  const pickColor = async (player: Player, color: string) => {
+    if (!game || busy) return
+    const colors: DiscColors = { ...game.colors, [player]: color }
+    await persist({ ...game, colors, updated_at: new Date().toISOString() }, 'Could not change the colour. Try again.')
   }
 
   const backButton = (
@@ -146,7 +173,19 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         </div>
       ) : (
         <>
-          <p className="text-center font-semibold text-ink">{statusText}</p>
+          <div className="text-center space-y-2">
+            <p className="font-semibold text-ink">{statusText}</p>
+            {tallyText && <p className="text-sm text-muted">{tallyText}</p>}
+            <div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void newGame() }}
+                className="px-6 py-2 bg-coral-light text-link rounded-2xl font-semibold hover:bg-coral-light/70 disabled:opacity-60">
+                {game.status === 'playing' ? 'New game' : 'Play again'}
+              </button>
+            </div>
+          </div>
 
           <div className="max-w-sm mx-auto bg-coral-deep rounded-3xl shadow-card p-2">
             <div className="grid grid-cols-7 gap-1.5">
@@ -161,11 +200,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     disabled={!myTurn}
                     onClick={() => { void drop(col) }}
                     aria-label={`Drop a disc in column ${col + 1}`}
-                    className="aspect-square rounded-full bg-c4-hole flex items-center justify-center disabled:cursor-default">
+                    className="aspect-square rounded-full bg-c4-hole overflow-hidden flex items-center justify-center disabled:cursor-default">
                     {cell !== null && (
                       <span
-                        className={`w-full h-full rounded-full ${inWinLine ? 'ring-4 ring-warn' : ''}`}
-                        style={{ backgroundColor: cell === 0 ? me.color : partner.color }}
+                        className={`w-full h-full rounded-full ${inWinLine ? 'ring-4 ring-warn' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        style={{ backgroundColor: discColor(cell) }}
                       />
                     )}
                   </button>
@@ -174,14 +213,32 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </div>
           </div>
 
-          <div className="text-center">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { void newGame() }}
-              className="px-6 py-2 bg-coral-light text-link rounded-2xl font-semibold hover:bg-coral-light/70 disabled:opacity-60">
-              {game.status === 'playing' ? 'New game' : 'Play again'}
-            </button>
+          <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
+            <p className="text-sm font-semibold text-ink">Disc colours</p>
+            {([0, 1] as Player[]).map((player) => (
+              <div key={player} className="flex items-center gap-2">
+                <span className="text-sm text-muted w-20 shrink-0">
+                  {player === myPlayer ? 'You' : partner.display_name}
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {C4_PALETTE.map((color) => {
+                    const picked = game.colors[player] === color
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Set ${player === myPlayer ? 'your' : partner.display_name + "'s"} disc colour to ${color}`}
+                        aria-pressed={picked}
+                        onClick={() => { void pickColor(player, color) }}
+                        className={`w-6 h-6 rounded-full border-2 border-ink disabled:opacity-60 ${picked ? 'ring-2 ring-ink' : ''}`}
+                        style={{ backgroundColor: color }}
+                      />
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </>
       )}

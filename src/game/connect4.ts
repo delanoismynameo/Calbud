@@ -24,6 +24,40 @@ export function other(player: Player): Player {
   return player === 0 ? 1 : 0
 }
 
+// Disc colours chosen inside the game ("#hex" per player). Missing keys mean
+// "derive from the two people's Calbud colours" (see defaultGameColors).
+export type DiscColors = Partial<Record<Player, string>>
+
+// The game's own palette for the in-game picker; independent of the Calbud
+// person colours, so it is plain constants here rather than CSS variables.
+export const C4_PALETTE = [
+  '#ef4444', '#3b82f6', '#10b981', '#eab308',
+  '#8b5cf6', '#f97316', '#ec4899', '#14b8a6',
+] as const
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return null
+  const n = Number.parseInt(m[1], 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+// True when two colours are close enough that people would mix them up
+// (the same colour, or e.g. purple next to blue).
+export function similarColors(a: string, b: string): boolean {
+  const rgbA = hexToRgb(a)
+  const rgbB = hexToRgb(b)
+  if (!rgbA || !rgbB) return false
+  const dist = Math.hypot(rgbA[0] - rgbB[0], rgbA[1] - rgbB[1], rgbA[2] - rgbB[2])
+  return dist < 90
+}
+
+// The colours to use when nobody picked one: the two Calbud colours, or the
+// generic red/blue pair when they are too similar to tell apart.
+export function defaultGameColors(calbudA: string, calbudB: string): [string, string] {
+  return similarColors(calbudA, calbudB) ? [C4_PALETTE[0], C4_PALETTE[1]] : [calbudA, calbudB]
+}
+
 export function emptyBoard(): Board {
   return Array<Cell>(CELLS).fill(null)
 }

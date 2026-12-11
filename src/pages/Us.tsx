@@ -11,6 +11,7 @@ import WeekCard from '../dashboard/WeekCard'
 import WeekPlan from './WeekPlan'
 import PersonDay from '../household/PersonDay'
 import ConnectFour from '../game/ConnectFour'
+import { useConnect4Game } from '../game/useConnect4Game'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
 import { installPrompt } from '../pwa/installPromptInstance'
@@ -20,6 +21,7 @@ export default function Us() {
   const [viewing, setViewing] = useState<'me' | 'partner' | 'game' | null>(null)
   const { session } = useAuth()
   const { profile, household, partner } = useProfile()
+  const { game: c4Game } = useConnect4Game(household?.id)
 
   const canInstall = useCanInstall()
 
@@ -89,7 +91,13 @@ export default function Us() {
                 <div className="max-w-sm mx-auto">
                   <button type="button" onClick={() => setViewing('game')} className="bg-card rounded-3xl shadow-card p-4 w-full flex items-center justify-between">
                     <span className="font-semibold text-ink">Connect Four</span>
-                    <span className="text-sm text-muted">Play with {partner.display_name} →</span>
+                    <span className="text-sm text-muted">
+                      {c4Game && profile
+                        ? c4Game.player_one === profile.id
+                          ? `${profile.display_name} ${c4Game.wins_one} – ${c4Game.wins_two} ${partner.display_name}`
+                          : `${partner.display_name} ${c4Game.wins_two} – ${c4Game.wins_one} ${profile.display_name}`
+                        : `Play with ${partner.display_name} →`}
+                    </span>
                   </button>
                 </div>
               )}
