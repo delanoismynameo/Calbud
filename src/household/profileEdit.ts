@@ -21,7 +21,7 @@ export function parseProfileEdit(
   }
 
   if (!COLORS.includes(input.color)) {
-    errors.color = 'Pick a colour.'
+    errors.color = 'Pick a color.'
   }
 
   if (!zones.includes(input.timezone)) {

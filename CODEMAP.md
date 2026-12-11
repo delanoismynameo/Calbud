@@ -108,7 +108,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 
 ### src/game/
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
-- `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, emptyBoard, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
+- `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
 - `connect4Api.ts`: fetchConnect4Game, saveConnect4Game; types: Connect4Game. _One shared game row per household: both players read and update the same row._
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 
@@ -122,7 +122,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `Setup.tsx`: Setup (default)
 - `SwitchHousehold.tsx`: SwitchHousehold (default)
 - `YouCard.tsx`: YouCard (default)
-- `colors.ts`: COLORS. _The person colours offered in setup and on the Us page._
+- `colors.ts`: COLORS. _The person colors offered in setup and on the Us page._
 - `dataExport.ts` (tested): csvCell, mealLogsCsv, dataFileName
 - `exportApi.ts`: allRows, fetchAllData
 - `goals.ts` (tested): parseGoals; types: GoalInput, Goals

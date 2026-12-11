@@ -24,12 +24,12 @@ export function other(player: Player): Player {
   return player === 0 ? 1 : 0
 }
 
-// Disc colours chosen inside the game ("#hex" per player). Missing keys mean
-// "derive from the two people's Calbud colours" (see defaultGameColors).
+// Disc colors chosen inside the game ("#hex" per player). Missing keys mean
+// "derive from the two people's Calbud colors" (see defaultGameColors).
 export type DiscColors = Partial<Record<Player, string>>
 
 // The game's own palette for the in-game picker; independent of the Calbud
-// person colours, so it is plain constants here rather than CSS variables.
+// person colors, so it is plain constants here rather than CSS variables.
 export const C4_PALETTE = [
   '#ef4444', '#3b82f6', '#10b981', '#eab308',
   '#8b5cf6', '#f97316', '#ec4899', '#14b8a6',
@@ -42,8 +42,8 @@ function hexToRgb(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-// True when two colours are close enough that people would mix them up
-// (the same colour, or e.g. purple next to blue).
+// True when two colors are close enough that people would mix them up
+// (the same color, or e.g. purple next to blue).
 export function similarColors(a: string, b: string): boolean {
   const rgbA = hexToRgb(a)
   const rgbB = hexToRgb(b)
@@ -52,10 +52,42 @@ export function similarColors(a: string, b: string): boolean {
   return dist < 90
 }
 
-// The colours to use when nobody picked one: the two Calbud colours, or the
+// The colors to use when nobody picked one: the two Calbud colors, or the
 // generic red/blue pair when they are too similar to tell apart.
 export function defaultGameColors(calbudA: string, calbudB: string): [string, string] {
   return similarColors(calbudA, calbudB) ? [C4_PALETTE[0], C4_PALETTE[1]] : [calbudA, calbudB]
+}
+
+function clampPct(n: number): number {
+  return Math.max(0, Math.min(100, n))
+}
+
+function rgbToHsl([r, g, b]: [number, number, number]): [number, number, number] {
+  const rn = r / 255
+  const gn = g / 255
+  const bn = b / 255
+  const max = Math.max(rn, gn, bn)
+  const min = Math.min(rn, gn, bn)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l * 100]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h: number
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60
+  else h = ((rn - gn) / d + 4) * 60
+  return [h, s * 100, l * 100]
+}
+
+// A glossy CSS gradient for a disc: lighter at the top-left, the flat color
+// in the middle, darker at the bottom-right. Returns null for malformed input
+// so the caller can fall back to a flat color.
+export function discGradient(hex: string): string | null {
+  const rgb = hexToRgb(hex)
+  if (!rgb) return null
+  const [h, s, l] = rgbToHsl(rgb)
+  const hsl = (dl: number) => `hsl(${h.toFixed(1)} ${clampPct(s).toFixed(1)}% ${clampPct(l + dl).toFixed(1)}%)`
+  return `radial-gradient(circle at 33% 28%, ${hsl(22)} 8%, ${hsl(0)} 55%, ${hsl(-18)})`
 }
 
 export function emptyBoard(): Board {

@@ -62,7 +62,7 @@ export default function ProfileStep({ onDone }: ProfileStepProps) {
         <input id="dn" type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={40}
           className="w-full bg-card border border-line rounded-2xl text-ink placeholder:text-muted px-4 py-3 focus:outline-none focus:ring-2 focus:ring-coral" /></div>
 
-      <div><label className="block text-muted text-sm mb-1">Colour</label>
+      <div><label className="block text-muted text-sm mb-1">Color</label>
         <div className="flex gap-2">{COLORS.map(c => (
           <button key={c} type="button" onClick={() => setColor(c)} aria-label={c}
             aria-pressed={color === c} style={{ backgroundColor: c }}

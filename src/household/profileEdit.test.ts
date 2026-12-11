@@ -82,14 +82,14 @@ describe('parseProfileEdit', () => {
       } })
   })
 
-  it('rejects invalid colour and timezone; collects all errors', () => {
+  it('rejects invalid color and timezone; collects all errors', () => {
     expect(parseProfileEdit({ 
       name: 'Alice', 
       color: '#123456', 
       timezone: 'Mars/Base',
       reminder_time: null
     }, zones))
-      .toEqual({ ok: false, errors: { color: 'Pick a colour.', timezone: 'Pick a time zone.' } })
+      .toEqual({ ok: false, errors: { color: 'Pick a color.', timezone: 'Pick a time zone.' } })
 
     expect(parseProfileEdit({ 
       name: '   ', 
@@ -99,7 +99,7 @@ describe('parseProfileEdit', () => {
     }, zones))
       .toEqual({ ok: false, errors: { 
         name: 'Enter a name (up to 40 characters).', 
-        color: 'Pick a colour.', 
+        color: 'Pick a color.', 
         timezone: 'Pick a time zone.' 
       } })
 

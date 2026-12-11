@@ -140,13 +140,13 @@ export default function YouCard() {
           {errors.name && <p className="text-danger text-xs mt-1">{errors.name}</p>}
         </div>
         <div>
-          <p className="block text-sm text-muted mb-1">Colour</p>
+          <p className="block text-sm text-muted mb-1">Color</p>
           <div className="flex gap-2">
             {COLORS.map((c) => (
               <button key={c} type="button"
                 onClick={() => setInput((prev) => ({ ...prev, color: c }))}
                 style={{ backgroundColor: c }}
-                aria-label={`Colour ${c}`}
+                aria-label={`Color ${c}`}
                 aria-pressed={input.color === c}
                 className={`w-8 h-8 rounded-full ${input.color === c ? 'ring-2 ring-offset-2 ring-coral' : ''}`} />
             ))}

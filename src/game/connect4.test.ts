@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, emptyBoard, findWinLine, isBoardFull, other, similarColors, C4_PALETTE, type Board, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, isBoardFull, other, similarColors, C4_PALETTE, type Board, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -136,7 +136,7 @@ describe('findWinLine', () => {
 })
 
 describe('similarColors', () => {
-  it('flags the same colour', () => {
+  it('flags the same color', () => {
     expect(similarColors('#6366f1', '#6366f1')).toBe(true)
   })
 
@@ -144,7 +144,7 @@ describe('similarColors', () => {
     expect(similarColors('#6366f1', '#3b82f6')).toBe(true)
   })
 
-  it('does not flag clearly different colours', () => {
+  it('does not flag clearly different colors', () => {
     expect(similarColors('#6366f1', '#10b981')).toBe(false)
     expect(similarColors('#ef4444', '#3b82f6')).toBe(false)
   })
@@ -155,12 +155,30 @@ describe('similarColors', () => {
 })
 
 describe('defaultGameColors', () => {
-  it('keeps the Calbud colours when they differ', () => {
+  it('keeps the Calbud colors when they differ', () => {
     expect(defaultGameColors('#6366f1', '#10b981')).toEqual(['#6366f1', '#10b981'])
   })
 
   it('falls back to red and blue when they are too similar', () => {
     expect(defaultGameColors('#6366f1', '#3b82f6')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
     expect(defaultGameColors('#ef4444', '#dc2626')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
+  })
+})
+
+describe('discGradient', () => {
+  it('builds a three-stop radial gradient around the flat color', () => {
+    const g = discGradient('#ef4444')
+    expect(g).not.toBeNull()
+    expect(g!.startsWith('radial-gradient(circle at 33% 28%')).toBe(true)
+    expect(g!.match(/hsl\(/g)).toHaveLength(3)
+    expect(g!.includes('hsl(0.0')).toBe(true) // red keeps its hue
+  })
+
+  it('keeps the hue of a non-red color', () => {
+    expect(discGradient('#10b981')!.includes('hsl(160')).toBe(true)
+  })
+
+  it('returns null for malformed input', () => {
+    expect(discGradient('not a color')).toBeNull()
   })
 })
