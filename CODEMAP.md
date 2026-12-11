@@ -106,6 +106,12 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `usePhotoUrl.ts`: usePhotoUrl. _A signed link for a household photo path, or null while it loads, when there is none, or when it fails. The link lasts an hour; the query…_
 - `useRecentFoods.ts`: useRecentFoods
 
+### src/game/
+- `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `connect4.ts` (tested): ROWS, COLS, CELLS, other, emptyBoard, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
+- `connect4Api.ts`: fetchConnect4Game, saveConnect4Game; types: Connect4Game. _One shared game row per household: both players read and update the same row._
+- `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
+
 ### src/household/
 - `CopyCode.tsx`: CopyCode (default). _Invite code in monospace with a Copy button; used in setup and on the Us page._
 - `DataCard.tsx`: DataCard (default)
@@ -235,3 +241,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261104000001_water_security.sql`
 - `20261105000000_photos.sql`
 - `20261105000200_water_bottle.sql`
+- `20261211000000_connect4.sql`

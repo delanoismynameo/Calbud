@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest'
+import { applyMove, COLS, emptyBoard, findWinLine, isBoardFull, other, type Board, type MoveOutcome, type Player } from './connect4'
+
+// Play one move, asserting the column was not full.
+function play(board: Board, col: number, player: Player): Board {
+  const out = applyMove(board, col, player)
+  expect(out).not.toBeNull()
+  return out!.board
+}
+
+// A full-board pattern with no four in a row anywhere: player at (row, col) is
+// (row + floor(col / 2)) % 2. Rows alternate, every horizontal run is at most
+// two, and both diagonal directions never repeat a player four times.
+function patternBoard(): Board {
+  const board = emptyBoard()
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < COLS; c++) {
+      board[r * COLS + c] = ((r + Math.floor(c / 2)) % 2) as Player
+    }
+  }
+  return board
+}
+
+describe('emptyBoard', () => {
+  it('has 42 empty cells', () => {
+    const board = emptyBoard()
+    expect(board).toHaveLength(42)
+    expect(isBoardFull(board)).toBe(false)
+  })
+})
+
+describe('other', () => {
+  it('swaps the players', () => {
+    expect(other(0)).toBe(1)
+    expect(other(1)).toBe(0)
+  })
+})
+
+describe('applyMove', () => {
+  it('drops into the lowest empty cell of the column', () => {
+    let board = play(emptyBoard(), 3, 0)
+    board = play(board, 3, 1)
+    expect(board[5 * COLS + 3]).toBe(0)
+    expect(board[4 * COLS + 3]).toBe(1)
+  })
+
+  it('returns null for a full column or a column off the board', () => {
+    let board = emptyBoard()
+    for (let i = 0; i < 6; i++) board = play(board, 2, i % 2 === 0 ? 0 : 1)
+    expect(applyMove(board, 2, 0)).toBeNull()
+    expect(applyMove(board, -1, 0)).toBeNull()
+    expect(applyMove(board, COLS, 0)).toBeNull()
+  })
+
+  it('wins with four across the bottom row', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 1)
+    board = play(board, 2, 1)
+    // Filler moves so the next drop is player 1's turn is not needed: applyMove
+    // takes the player explicitly.
+    const out = applyMove(board, 3, 1)!
+    expect(out.status).toBe('won')
+    expect(out.winner).toBe(1)
+    expect(out.winLine).toEqual([5 * COLS + 0, 5 * COLS + 1, 5 * COLS + 2, 5 * COLS + 3])
+    expect(out.nextTurn).toBe(0)
+  })
+
+  it('wins with four down a column', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 0)
+    board = play(board, 1, 1)
+    board = play(board, 0, 0)
+    board = play(board, 1, 1)
+    board = play(board, 0, 0)
+    board = play(board, 1, 1)
+    const out = applyMove(board, 0, 0)!
+    expect(out.status).toBe('won')
+    expect(out.winner).toBe(0)
+    expect(out.winLine).toEqual([2 * COLS + 0, 3 * COLS + 0, 4 * COLS + 0, 5 * COLS + 0])
+  })
+
+  it('wins with four on a diagonal', () => {
+    // The classic diagonal: player 0 gets (5,0), (4,1), (3,2), (2,3).
+    const columns = [0, 1, 1, 2, 2, 3, 0, 1, 2, 0, 3, 3, 1, 2, 3]
+    let board = emptyBoard()
+    let out: MoveOutcome | null = null
+    columns.forEach((col, i) => {
+      const player = (i % 2) as Player
+      const res = applyMove(board, col, player)
+      expect(res).not.toBeNull()
+      if (res!.status === 'won') out = res
+      board = res!.board
+    })
+    expect(out).not.toBeNull()
+    expect(out!.winner).toBe(0)
+    expect(out!.winLine).toEqual([2 * COLS + 3, 3 * COLS + 2, 4 * COLS + 1, 5 * COLS + 0])
+  })
+
+  it('does not win with only three in a row', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 1)
+    board = play(board, 2, 1)
+    board = play(board, 3, 0)
+    const out = applyMove(board, 3, 1)!
+    expect(out.status).toBe('playing')
+    expect(out.winLine).toBeNull()
+  })
+
+  it('ends in a draw when the last cell fills the board without a win', () => {
+    const board = patternBoard()
+    // Empty the bottom-right cell, then drop player 0 (its pattern value) there.
+    board[5 * COLS + 6] = null
+    const out = applyMove(board, 6, 0)!
+    expect(out.status).toBe('draw')
+    expect(out.winner).toBeNull()
+    expect(out.winLine).toBeNull()
+    expect(isBoardFull(out.board)).toBe(true)
+  })
+
+  it('the pattern board itself has no win anywhere', () => {
+    const board = patternBoard()
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < COLS; c++) {
+        expect(findWinLine(board, r, c)).toBeNull()
+      }
+    }
+  })
+})
+
+describe('findWinLine', () => {
+  it('returns null on an empty cell', () => {
+    expect(findWinLine(emptyBoard(), 3, 3)).toBeNull()
+  })
+})

@@ -10,13 +10,14 @@ import DataCard from '../household/DataCard'
 import WeekCard from '../dashboard/WeekCard'
 import WeekPlan from './WeekPlan'
 import PersonDay from '../household/PersonDay'
+import ConnectFour from '../game/ConnectFour'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
 import { installPrompt } from '../pwa/installPromptInstance'
 import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
-  const [viewing, setViewing] = useState<'me' | 'partner' | null>(null)
+  const [viewing, setViewing] = useState<'me' | 'partner' | 'game' | null>(null)
   const { session } = useAuth()
   const { profile, household, partner } = useProfile()
 
@@ -34,6 +35,9 @@ export default function Us() {
   }
   if (viewing === 'partner' && partner) {
     return <PersonDay person={partner} onBack={() => setViewing(null)} />
+  }
+  if (viewing === 'game' && household && partner && profile) {
+    return <ConnectFour householdId={household.id} me={profile} partner={partner} onBack={() => setViewing(null)} />
   }
 
   return (
@@ -81,6 +85,14 @@ export default function Us() {
               <div className="max-w-sm mx-auto">
                 <GoalsCard />
               </div>
+              {partner && (
+                <div className="max-w-sm mx-auto">
+                  <button type="button" onClick={() => setViewing('game')} className="bg-card rounded-3xl shadow-card p-4 w-full flex items-center justify-between">
+                    <span className="font-semibold text-ink">Connect Four</span>
+                    <span className="text-sm text-muted">Play with {partner.display_name} →</span>
+                  </button>
+                </div>
+              )}
               <div className="max-w-sm mx-auto"><DataCard /></div>
 
               {!partner && (
