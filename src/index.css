@@ -119,6 +119,18 @@ body {
   .c4-turn-pulse { animation: none; }
 }
 
+/* Mini games: the shared end-of-game card pops in when a game finishes. */
+@keyframes game-result-pop {
+  from { transform: scale(0.9); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.game-result-pop {
+  animation: game-result-pop 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-result-pop { animation: none; }
+}
+
 /* Mancala board: a warm wooden slab with a lit top edge, matching the app's
    cream-and-brown palette instead of Connect Four's navy plastic. */
 .mancala-board {

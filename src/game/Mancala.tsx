@@ -10,6 +10,8 @@ import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { notifyTurnPush } from './connect4Api'
 import { useMancalaGame } from './useMancalaGame'
 import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
+import { gameOutcome } from './gameOutcome'
+import GameResult from './GameResult'
 
 // Mancala (Kalah) against the other person in your household, sharing one row
 // in Supabase like Connect Four, with the same turn cues: vibrate on Android,
@@ -175,6 +177,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const scores: [number, number] = game ? mancalaScores(game.board) : [0, 0]
   const myScore = myPlayer === 0 ? scores[0] : scores[1]
   const theirScore = myPlayer === 0 ? scores[1] : scores[0]
+
+  // The shared end-of-game screen: shows whenever the game is over, with
+  // the final store totals on the card.
+  const outcome = game ? gameOutcome(game.status !== 'playing', game.winner, myPlayer) : null
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
@@ -491,6 +497,16 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               </div>
               {pushNote && <p className="text-xs text-danger">{pushNote}</p>}
             </div>
+          )}
+
+          {game && outcome && (
+            <GameResult
+              outcome={outcome}
+              partnerName={partner.display_name}
+              detail={`${me.display_name} ${myScore} – ${theirScore} ${partner.display_name}`}
+              onPlayAgain={() => { void newGame() }}
+              busy={busy}
+            />
           )}
         </>
       )}

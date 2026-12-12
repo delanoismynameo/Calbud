@@ -9,6 +9,8 @@ import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoar
 import { notifyTurnPush, saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
 import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
+import { gameOutcome } from './gameOutcome'
+import GameResult from './GameResult'
 
 // Connect Four against the other person in your household. Both phones share
 // one row in Supabase, so every drop shows up on the other device right away.
@@ -63,6 +65,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           : game.turn === myPlayer
             ? 'Your turn'
             : `${partner.display_name}'s turn`
+
+  // The shared end-of-game screen: shows whenever the game is over. A
+  // timeout keeps its "ran out of time" reason as the headline.
+  const outcome = game ? gameOutcome(game.status !== 'playing', game.winner, myPlayer) : null
+  // The series tally for the card, mapped to this player.
+  const mySeriesWins = game ? (myPlayer === 0 ? game.wins_one : game.wins_two) : 0
+  const theirSeriesWins = game ? (game.wins_one + game.wins_two) - mySeriesWins : 0
 
   // Seconds left on both clocks, or null when the game has no timer.
   const remaining = game?.timer ? timerRemaining(game.timer, game.turn, game.status, nowMs) : null
@@ -533,6 +542,17 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               </div>
               {pushNote && <p className="text-xs text-danger">{pushNote}</p>}
             </div>
+          )}
+
+          {game && outcome && (
+            <GameResult
+              outcome={outcome}
+              partnerName={partner.display_name}
+              headline={game.status === 'timeout' ? statusText ?? undefined : undefined}
+              detail={`${me.display_name} ${mySeriesWins} – ${theirSeriesWins} ${partner.display_name}`}
+              onPlayAgain={() => { void newGame() }}
+              busy={busy}
+            />
           )}
         </>
       )}
