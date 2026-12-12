@@ -2,16 +2,27 @@
 
 // Handle push events
 self.addEventListener('push', (event) => {
-  const options = {
-    body: 'Time to log your meal!',
-    icon: 'icon-192.png',
-    badge: 'icon-192.png',
-    data: {
-      url: self.registration.scope, // the app lives under a base path, so ignore any absolute url sent
-    },
-  }
+  // Senders put { title, body } in the payload — meal reminders and Connect
+  // Four "your turn" nudges both do — so show what was sent, falling back to
+  // the meal defaults for an empty or malformed payload.
+  event.waitUntil((async () => {
+    let data = {}
+    try {
+      data = event.data ? await event.data.json() : {}
+    } catch {
+      data = {}
+    }
+    const options = {
+      body: data.body || 'Time to log your meal!',
+      icon: 'icon-192.png',
+      badge: 'icon-192.png',
+      data: {
+        url: self.registration.scope, // the app lives under a base path, so ignore any absolute url sent
+      },
+    }
 
-  event.waitUntil(self.registration.showNotification('Meal Reminder', options))
+    await self.registration.showNotification(data.title || 'Meal Reminder', options)
+  })())
 })
 
 // Handle notification click
