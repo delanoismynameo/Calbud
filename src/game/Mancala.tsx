@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, other, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
 import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { notifyTurnPush } from './connect4Api'
@@ -42,8 +42,8 @@ function Seeds({ count }: { count: number }) {
   )
 }
 
-// The stores pile their marbles too — a store filling up, like the real game —
-// with the count printed above them so the score stays readable.
+// The stores pile their marbles too — a store filling up, like the real game.
+// The counts live in the score row above the board, not in the stores.
 function StoreSeeds({ count }: { count: number }) {
   if (count === 0) return null
   const size = seedSize(count)
@@ -166,6 +166,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       : game.turn === myPlayer
         ? 'Your turn'
         : `${partner.display_name}'s turn`
+
+  // The score row above the board shows both stores' totals.
+  const scores: [number, number] = game ? mancalaScores(game.board) : [0, 0]
+  const myScore = myPlayer === 0 ? scores[0] : scores[1]
+  const theirScore = myPlayer === 0 ? scores[1] : scores[0]
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
@@ -385,63 +390,65 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </span>
           </div>
 
-          {/* The board: my pits along the bottom (sowing order, left to
-              right), the opponent's along the top (mirrored so the loop
-              reads counter-clockwise), my store on the right, theirs on the
-              left — exactly the path the seeds travel. */}
-          <div ref={boardRef} className="relative max-w-sm mx-auto mancala-board rounded-3xl p-2">
+          {/* The score row above the board: both stores' totals. */}
+          <div className="flex items-center justify-center gap-2 bg-card rounded-2xl shadow-card px-4 py-2 max-w-xs mx-auto">
+            <p className="min-w-0 truncate text-sm font-bold text-ink">{me.display_name}</p>
+            <p className="text-xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
+            <span aria-hidden="true" className="text-lg font-extrabold text-muted">–</span>
+            <p className="text-xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
+            <p className="min-w-0 truncate text-sm font-bold text-ink">{partner.display_name}</p>
+          </div>
+
+          {/* The board stands up: the opponent's store across the top, mine
+              across the bottom, and the pits in two columns — mine on the
+              left sown top to bottom, theirs on the right sown bottom to
+              top, so the loop still runs the same counter-clockwise path. */}
+          <div ref={boardRef} className="relative w-full max-w-44 mx-auto mancala-board rounded-3xl p-2">
             <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
-            <div className="flex items-stretch gap-1">
+            <div className="space-y-1">
               <div
                 data-slot={opponentStoreOf(myPlayer)}
                 aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
-                className="w-9 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-0.5 py-2 text-white">
+                className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-white">
                 <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight break-words">{partner.display_name}</span>
-                <span className="text-xl font-extrabold tabular-nums">{game.board[opponentStoreOf(myPlayer)]}</span>
                 <StoreSeeds count={game.board[opponentStoreOf(myPlayer)]} />
               </div>
-              <div className="flex-1 grid grid-rows-2 gap-1">
-                <div className="grid grid-cols-6 gap-1">
-                  {pitsOf(other(myPlayer)).slice().reverse().map((pit) => (
-                    <button
-                      key={pit}
-                      type="button"
-                      disabled
-                      data-slot={pit}
-                      aria-label={`${partner.display_name}'s pit: ${game.board[pit]} seeds`}
-                      className="aspect-[4/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
-                      <Seeds count={game.board[pit]} />
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-6 gap-1">
-                  {pitsOf(myPlayer).map((pit) => (
-                    <button
-                      key={pit}
-                      type="button"
-                      disabled={!myTurn || game.board[pit] === 0}
-                      data-slot={pit}
-                      onClick={() => { void move(pit) }}
-                      aria-label={`Your pit: ${game.board[pit]} seeds. Tap to sow ${game.board[pit]}.`}
-                      className="aspect-[4/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
-                      <Seeds count={game.board[pit]} />
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-2 gap-1">
+                {Array.from({ length: PITS_PER_SIDE }, (_, row) => {
+                  const myPit = pitsOf(myPlayer)[row]
+                  const theirPit = pitsOf(other(myPlayer))[PITS_PER_SIDE - 1 - row]
+                  return (
+                    <Fragment key={row}>
+                      <button
+                        type="button"
+                        disabled={!myTurn || game.board[myPit] === 0}
+                        data-slot={myPit}
+                        onClick={() => { void move(myPit) }}
+                        aria-label={`Your pit: ${game.board[myPit]} seeds. Tap to sow ${game.board[myPit]}.`}
+                        className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
+                        <Seeds count={game.board[myPit]} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled
+                        data-slot={theirPit}
+                        aria-label={`${partner.display_name}'s pit: ${game.board[theirPit]} seeds`}
+                        className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
+                        <Seeds count={game.board[theirPit]} />
+                      </button>
+                    </Fragment>
+                  )
+                })}
               </div>
               <div
                 data-slot={storeOf(myPlayer)}
                 aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
-                className="w-9 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-0.5 py-2 text-white">
-                <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight">You</span>
-                <span className="text-xl font-extrabold tabular-nums">{game.board[storeOf(myPlayer)]}</span>
+                className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-white">
+                <span className="text-[10px] font-semibold uppercase opacity-80">You</span>
                 <StoreSeeds count={game.board[storeOf(myPlayer)]} />
               </div>
             </div>
           </div>
-          <p className="text-center text-xs text-muted">
-            Store totals: {mancalaScores(game.board)[0]} – {mancalaScores(game.board)[1]}
-          </p>
 
           <div className="text-center">
             <button
