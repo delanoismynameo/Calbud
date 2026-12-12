@@ -350,7 +350,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             type="button"
             disabled={busy}
             onClick={() => { void startGame() }}
-            className="px-6 py-2.5 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+            className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
             Start game
           </button>
         </div>
@@ -393,7 +393,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
           <div className="text-center">
             <span
-              className={`inline-flex items-center gap-2 bg-c4-board-a text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
+              className={`inline-flex items-center gap-2 bg-game-accent text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
               onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
             >
               {game.status === 'playing' && (
@@ -433,7 +433,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
-                        className={`w-full h-full rounded-full ${inWinLine ? 'c4-win' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
                         style={discStyle}
                       />
                     )}
@@ -448,7 +448,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               type="button"
               disabled={busy}
               onClick={() => { void newGame() }}
-              className="px-6 py-2.5 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+              className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
               {game.status === 'playing' ? 'New game' : 'Play again'}
             </button>
           </div>
@@ -496,7 +496,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                       disabled={busy || !boardEmpty}
                       aria-pressed={picked}
                       onClick={() => { void setTimer(minutes) }}
-                      className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-c4-board-a text-white border-c4-board-a' : 'bg-card text-ink border-line'}`}>
+                      className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
                       {minutes === null ? 'Off' : `${minutes} min`}
                     </button>
                   )
@@ -522,7 +522,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   type="button"
                   aria-pressed={soundOn}
                   onClick={toggleSound}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card ${soundOn ? 'bg-c4-board-a text-white border-c4-board-a' : 'bg-card text-ink border-line'}`}>
+                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card ${soundOn ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
                   {soundOn ? 'On' : 'Off'}
                 </button>
               </div>
@@ -536,7 +536,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   disabled={pushBusy}
                   aria-pressed={pushEnabled}
                   onClick={() => { void togglePush() }}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${pushEnabled ? 'bg-c4-board-a text-white border-c4-board-a' : 'bg-card text-ink border-line'}`}>
+                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${pushEnabled ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
                   {pushEnabled ? 'On' : 'Off'}
                 </button>
               </div>

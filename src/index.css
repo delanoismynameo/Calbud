@@ -11,8 +11,13 @@
   --c-green-soft: #f0fdf4; --c-green-ink: #166534;
   --c-workout-soft: #e9dcff; --c-workout-ink: #5b3fb8; --c-meal-ink: #c2410c;
   --c-water: #0284c7;
-  --c-c4-hole: #14232e;
-  --c-c4-board-a: #274156; --c-c4-board-b: #1c3040; --c-c4-gold: #d97706;
+  /* Connect Four board: the same wood as Mancala — aliases, so the two boards
+     can never drift apart. The navy behind buttons and the status pill is a
+     separate accent: white text on it passes 4.5:1 in both themes. */
+  --c-c4-hole: var(--c-mancala-hole);
+  --c-c4-board-a: var(--c-mancala-board-a); --c-c4-board-b: var(--c-mancala-board-b);
+  --c-c4-gold: #d97706;
+  --c-game-accent: #274156;
   /* Mancala is a wooden board game: warm oak in the light theme, walnut at
      night, with dark carved hollows for the pits and stores. */
   --c-mancala-board-a: #b08154; --c-mancala-board-b: #8f6238; --c-mancala-hole: #4a2e18;
@@ -29,8 +34,9 @@
   --c-green-soft: #14301f; --c-green-ink: #86efac;
   --c-workout-soft: #2a2238; --c-workout-ink: #c9b8ff; --c-meal-ink: #fb923c;
   --c-water: #38bdf8;
-  --c-c4-hole: #0f1c24;
-  --c-c4-board-a: #274156; --c-c4-board-b: #1c3040; --c-c4-gold: #fbbf24;
+  --c-c4-hole: var(--c-mancala-hole);
+  --c-c4-board-a: var(--c-mancala-board-a); --c-c4-board-b: var(--c-mancala-board-b);
+  --c-c4-gold: #fbbf24;
   --c-mancala-board-a: #55402a; --c-mancala-board-b: #40301f; --c-mancala-hole: #221609;
   --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
@@ -66,6 +72,7 @@
   --color-c4-board-a: var(--c-c4-board-a);
   --color-c4-board-b: var(--c-c4-board-b);
   --color-c4-gold: var(--c-c4-gold);
+  --color-game-accent: var(--c-game-accent);
   --color-mancala-board-a: var(--c-mancala-board-a);
   --color-mancala-board-b: var(--c-mancala-board-b);
   --color-mancala-hole: var(--c-mancala-hole);
@@ -92,15 +99,22 @@ body {
   .c4-drop { animation: none; }
 }
 
-/* Connect Four board: deep navy slab with a soft drop shadow and a lit top edge. */
+/* Connect Four board: the wooden slab from Mancala, with the same soft drop
+   shadow and lit top edge. */
 .c4-board {
   background: linear-gradient(180deg, var(--c-c4-board-a), var(--c-c4-board-b));
-  box-shadow: 0 8px 22px rgba(28, 48, 64, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 22px rgba(74, 46, 24, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* The winning discs get a gold ring with a soft glow. */
+/* Discs get a thin light rim so a disc in any player color stays clearly
+   separated from the dark carved pit, in both themes. */
+.c4-disc {
+  box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8);
+}
+
+/* The winning discs get a gold ring with a soft glow, keeping the light rim. */
 .c4-win {
-  box-shadow: inset 0 0 0 2.5px var(--c-c4-gold), inset 0 0 8px var(--c-c4-gold);
+  box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8), inset 0 0 0 2.5px var(--c-c4-gold), inset 0 0 8px var(--c-c4-gold);
 }
 
 /* When the turn passes to you, the "Your turn" pill pulses twice with a gold

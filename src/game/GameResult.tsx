@@ -56,7 +56,7 @@ export default function GameResult({ outcome, partnerName, headline, detail, onP
             type="button"
             disabled={busy}
             onClick={onPlayAgain}
-            className="w-full px-6 py-2.5 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+            className="w-full px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
             Play again
           </button>
           <button
