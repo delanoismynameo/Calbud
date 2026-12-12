@@ -111,3 +111,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .c4-turn-pulse { animation: none; }
 }
+
+/* Mancala seeds: glossy gold marbles in the pits, gold from the same token
+   the win ring uses. Light from the top left, darker rim below. */
+.mancala-seed {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 45%),
+    var(--c-c4-gold);
+  box-shadow: inset 0 -1px 1.5px rgba(0, 0, 0, 0.35);
+}

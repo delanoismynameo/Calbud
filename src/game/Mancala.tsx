@@ -23,6 +23,28 @@ interface Props {
   onBack: () => void
 }
 
+// The pits hold real seeds: glossy gold marbles, like the game on the table.
+// Small counts get big marbles; past a dozen the pile turns back into a
+// number, because counting individual marbles stops being possible.
+const SEED_SHOWN_MAX = 12
+
+const seedSize = (count: number) => (count <= 4 ? 11 : count <= 9 ? 8 : 6)
+
+function Seeds({ count }: { count: number }) {
+  if (count === 0) return null
+  if (count > SEED_SHOWN_MAX) {
+    return <span className="text-white font-bold tabular-nums">{count}</span>
+  }
+  const size = seedSize(count)
+  return (
+    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center gap-0.5 w-full h-full p-[14%]">
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className="mancala-seed" style={{ width: size, height: size }} />
+      ))}
+    </span>
+  )
+}
+
 export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const { session } = useAuth()
   const { game, loading, error } = useMancalaGame(householdId)
@@ -282,8 +304,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       type="button"
                       disabled
                       aria-label={`${partner.display_name}'s pit: ${game.board[pit]} seeds`}
-                      className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
-                      {game.board[pit] > 0 ? game.board[pit] : ''}
+                      className="aspect-square rounded-full bg-c4-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
+                      <Seeds count={game.board[pit]} />
                     </button>
                   ))}
                 </div>
@@ -295,8 +317,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       disabled={!myTurn || game.board[pit] === 0}
                       onClick={() => { void move(pit) }}
                       aria-label={`Your pit: ${game.board[pit]} seeds. Tap to sow ${game.board[pit]}.`}
-                      className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
-                      {game.board[pit] > 0 ? game.board[pit] : ''}
+                      className="aspect-square rounded-full bg-c4-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
+                      <Seeds count={game.board[pit]} />
                     </button>
                   ))}
                 </div>
