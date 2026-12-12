@@ -107,6 +107,35 @@ export function mancalaScores(board: MancalaBoard): [number, number] {
   return [board[storeOf(0)], board[storeOf(1)]]
 }
 
+// What the mover records on the shared row for its last move, so the other
+// phone can replay the sow animation on arrival.
+export interface LastMove {
+  // The pit that was sown.
+  pit: number
+  // Who sowed it (0 = player_one, 1 = the other player).
+  player: Player
+}
+
+// True when a shared-row update carries a NEW opponent move the viewer has
+// not shown yet: a move exists, it is the opponent's, the game is still
+// playing, and this device has not displayed this updated_at before. The
+// screen animates it (holding the old board while the seeds fly) instead of
+// swapping the board in with no movement.
+export function needsRemoteSowAnimation(
+  lastMove: LastMove | null,
+  myPlayer: Player,
+  seenUpdatedAt: string | null,
+  updatedAt: string,
+  status: MancalaStatus,
+): boolean {
+  return (
+    lastMove !== null &&
+    lastMove.player !== myPlayer &&
+    status === 'playing' &&
+    seenUpdatedAt !== updatedAt
+  )
+}
+
 export interface SowPath {
   // The slots the seeds land in, in sowing order (the opponent's store is
   // skipped), one entry per seed. The screen uses it to fly each seed from

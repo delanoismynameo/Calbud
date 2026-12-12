@@ -4,7 +4,7 @@ import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, needsRemoteSowAnimation, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
 import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { notifyTurnPush } from './connect4Api'
@@ -68,7 +68,12 @@ const FLY_SEED_SIZE = 10
 
 export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const { session } = useAuth()
-  const { game, loading, error } = useMancalaGame(householdId)
+  const { game: sharedGame, loading, error } = useMancalaGame(householdId)
+  // The board the screen draws. While the opponent's move animation runs this
+  // holds the pre-move board, so the seeds fly around the old board and the
+  // new one only appears once the last seed has landed.
+  const [heldGame, setHeldGame] = useState<MancalaGame | null>(null)
+  const game = heldGame ?? sharedGame
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [showAlerts, setShowAlerts] = useState(false)
@@ -161,6 +166,55 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     }
   }
 
+  // Replay the opponent's move on this phone. The mover records it on the
+  // shared row (last_move); when an update carries a NEW opponent move, this
+  // holds the pre-move board (heldGame) while the seeds fly the same sow path
+  // they flew on the mover's screen, then swaps in the new board. A move that
+  // arrives mid-animation is simply shown once the current one lands (rare:
+  // the opponent would have to move again within a couple of seconds, which
+  // only happens on an extra turn from their own store).
+  const seenAt = useRef<string | null>(null)
+  const animating = useRef(false)
+  // The last shared row this device received, i.e. the board on screen.
+  const lastSharedRef = useRef<MancalaGame | null>(null)
+
+  useEffect(() => {
+    const g = sharedGame
+    if (!g) {
+      seenAt.current = null
+      lastSharedRef.current = null
+      setHeldGame(null)
+      return
+    }
+    const lm = g.last_move
+    const pending = needsRemoteSowAnimation(lm, myPlayer, seenAt.current, g.updated_at, g.status)
+    seenAt.current = g.updated_at
+    if (!pending) {
+      lastSharedRef.current = g
+      setHeldGame(null)
+      return
+    }
+    if (animating.current) {
+      // Another move arrived mid-animation: show it once the current one lands.
+      lastSharedRef.current = g
+      return
+    }
+    const prev = lastSharedRef.current
+    if (!prev || lm === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      lastSharedRef.current = g
+      setHeldGame(null)
+      return
+    }
+    animating.current = true
+    setBusy(true)
+    setHeldGame(prev)
+    void animateMove(prev.board, lm.pit, lm.player).finally(() => {
+      animating.current = false
+      setBusy(false)
+      setHeldGame(null)
+    })
+  }, [sharedGame, myPlayer])
+
   const statusText = !game
     ? null
     : game.status === 'finished'
@@ -184,9 +238,12 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
-  // the first load — only when the turn actually changes hands.
+  // the first load — only when the turn actually changes hands. While the
+  // opponent's move animation is flying the cue waits, so the pulse lands
+  // when the board swaps in rather than before the seeds have moved.
   const prevTurn = useRef<Player | null>(null)
   useEffect(() => {
+    if (animating.current) return
     const turn = game?.turn ?? null
     if (game && game.status === 'playing' && game.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
       navigator.vibrate?.(80)
@@ -229,6 +286,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       winner: null,
       wins_one: 0,
       wins_two: 0,
+      last_move: null,
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not start the game. Try again.')
@@ -259,6 +317,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       winner,
       wins_one: game.wins_one + (winner === 0 ? 1 : 0),
       wins_two: game.wins_two + (winner === 1 ? 1 : 0),
+      // Record the move so the other phone can replay the sow animation.
+      last_move: { pit, player: myPlayer },
       updated_at: new Date().toISOString(),
     }
     const saved = await persist(next, 'Could not make that move. Try again.')
@@ -277,6 +337,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       turn: nextStarter,
       status: 'playing',
       winner: null,
+      // A reset clears the recorded move: there is nothing to replay.
+      last_move: null,
       updated_at: new Date().toISOString(),
     }
     const saved = await persist(next, 'Could not start a new game. Try again.')

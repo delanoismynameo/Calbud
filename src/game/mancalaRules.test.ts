@@ -4,6 +4,7 @@ import {
   emptyMancalaBoard,
   mancalaScores,
   mancalaSowPath,
+  needsRemoteSowAnimation,
   opponentStoreOf,
   other,
   pitsOf,
@@ -163,5 +164,25 @@ describe('mancalaSowPath', () => {
     expect(mancalaSowPath(board, 6, 0)).toBeNull() // a store is not playable
     board[3] = 0
     expect(mancalaSowPath(board, 3, 0)).toBeNull() // empty pit
+  })
+})
+
+describe('needsRemoteSowAnimation', () => {
+  const lm = { pit: 2, player: 1 as const }
+
+  it('is true for a new opponent move on a playing game', () => {
+    expect(needsRemoteSowAnimation(lm, 0, null, 't1', 'playing')).toBe(true)
+    expect(needsRemoteSowAnimation(lm, 0, 't0', 't1', 'playing')).toBe(true)
+  })
+
+  it('is false for my own move, a reset, or an already-seen update', () => {
+    expect(needsRemoteSowAnimation({ pit: 2, player: 0 }, 0, null, 't1', 'playing')).toBe(false)
+    expect(needsRemoteSowAnimation(null, 0, null, 't1', 'playing')).toBe(false)
+    // The same updated_at twice: shown once, not replayed.
+    expect(needsRemoteSowAnimation(lm, 0, 't1', 't1', 'playing')).toBe(false)
+  })
+
+  it('is false when the game just finished', () => {
+    expect(needsRemoteSowAnimation(lm, 0, null, 't1', 'finished')).toBe(false)
   })
 })

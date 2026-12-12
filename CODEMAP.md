@@ -117,7 +117,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `gameOutcome.ts` (tested): gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
 - `gameWins.ts` (tested): combinedWins; types: GameWins. _The mini games hub: every game keeps its own win tallies on its shared row (wins_one for player_one, wins_two for the other). This helper…_
 - `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row, realtime keeps the phones in…_
-- `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MoveOutcome, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. The board is 14 slots: indices 0-5 are player one's pits, index 6…_
+- `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. The board is 14 slots: indices 0-5 are player one's pits, index 6…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
 
@@ -255,3 +255,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261212000000_connect4_timer.sql`
 - `20261212120000_connect4_push.sql`
 - `20261213000000_mancala.sql`
+- `20261213120000_mancala_last_move.sql`

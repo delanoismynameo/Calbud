@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { MancalaBoard, MancalaStatus, Player } from './mancalaRules'
+import type { LastMove, MancalaBoard, MancalaStatus, Player } from './mancalaRules'
 
 // One shared Mancala row per household, exactly like connect4_games: both
 // players read and update the same row, realtime keeps the phones in step.
@@ -15,6 +15,9 @@ export interface MancalaGame {
   winner: Player | null
   wins_one: number
   wins_two: number
+  // The mover's last move, so the other phone can replay the sow animation.
+  // Null on a fresh game or after a reset.
+  last_move: LastMove | null
   updated_at: string
 }
 
