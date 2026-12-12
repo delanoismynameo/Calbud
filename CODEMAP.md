@@ -108,8 +108,9 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 
 ### src/game/
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime. _The "your turn" chime for Connect Four, plus this device's opt-in. Browsers block audio until the page sees a user gesture, so the game…_
 - `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
-- `connect4Api.ts`: fetchConnect4Game, saveConnect4Game; types: Connect4Game. _One shared game row per household: both players read and update the same row._
+- `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: Connect4Game. _One shared game row per household: both players read and update the same row._
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 
 ### src/household/
@@ -244,3 +245,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261211000000_connect4.sql`
 - `20261211120000_connect4_updates.sql`
 - `20261212000000_connect4_timer.sql`
+- `20261212120000_connect4_push.sql`

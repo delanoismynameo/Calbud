@@ -1,0 +1,106 @@
+// Sends the Connect Four "your turn" web push. The player who just moved calls
+// this right after their save succeeds; it reads the opponent's opt-in and
+// subscription with the service role (rows the mover's own client cannot see)
+// and sends the notification when the opponent opted in.
+//
+// Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
+// POST { household_id: string } -> { sent: boolean }
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import webpush from 'npm:web-push@3.6.7'
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
+// getUser verifies the caller's JWT; the service role reads rows RLS would hide.
+const authClient = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY') ?? '')
+const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
+
+webpush.setVapidDetails(
+  Deno.env.get('VAPID_SUBJECT') ?? 'mailto:admin@example.com',
+  Deno.env.get('VAPID_PUBLIC_KEY') ?? '',
+  Deno.env.get('VAPID_PRIVATE_KEY') ?? '',
+)
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+function reply(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+}
+
+interface GameRow { player_one: string; turn: number; status: string }
+
+// Same push services as the push_subscriptions check constraint (migration 20261103000001).
+const PUSH_HOST = /^(fcm\.googleapis\.com|web\.push\.apple\.com|([a-z0-9-]+\.)+push\.apple\.com|([a-z0-9-]+\.)+push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/
+
+function isPushEndpoint(endpoint: unknown): boolean {
+  if (typeof endpoint !== 'string') return false
+  try {
+    const url = new URL(endpoint)
+    return url.protocol === 'https:' && !url.username && !url.port && PUSH_HOST.test(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method !== 'POST') return reply(405, { error: 'Use POST' })
+
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const { data: { user } } = await authClient.auth.getUser(token)
+  if (!user) return reply(401, { error: 'Sign in first' })
+
+  let body: { household_id?: unknown }
+  try { body = await req.json() } catch { return reply(400, { error: 'Send JSON' }) }
+  const householdId = typeof body.household_id === 'string' ? body.household_id : ''
+  if (!householdId) return reply(400, { error: 'Send household_id' })
+
+  const { data: gameData } = await admin
+    .from('connect4_games')
+    .select('player_one, turn, status')
+    .eq('household_id', householdId)
+    .maybeSingle()
+  const game = gameData as GameRow | null
+  if (!game) return reply(404, { error: 'No game for this household' })
+
+  // Only a member of the household may trigger it.
+  const { data: memberRows } = await admin.from('profiles').select('id').eq('household_id', householdId)
+  const memberIds: string[] = (memberRows ?? []).map((m: { id: string }) => m.id)
+  if (!memberIds.includes(user.id)) return reply(403, { error: 'Not in this household' })
+
+  // The opponent is the other player; work out which turn index they hold.
+  const isPlayerOne = user.id === game.player_one
+  const opponentId = isPlayerOne ? memberIds.find((id) => id !== user.id) : game.player_one
+  if (!opponentId) return reply(400, { error: 'No opponent in this household' })
+  const opponentTurn = isPlayerOne ? 1 : 0
+  if (game.status !== 'playing' || game.turn !== opponentTurn) return reply(200, { sent: false })
+
+  // Only send when the opponent opted in to Connect Four turn pushes.
+  const { data: opponentProfile } = await admin.from('profiles').select('connect4_push').eq('id', opponentId).maybeSingle()
+  const opponent = opponentProfile as { connect4_push: boolean } | null
+  if (!opponent?.connect4_push) return reply(200, { sent: false })
+
+  const { data: subRow } = await admin.from('push_subscriptions').select('subscription').eq('user_id', opponentId).maybeSingle()
+  const subscription = (subRow as { subscription: webpush.PushSubscription } | null)?.subscription
+  if (!subscription || !isPushEndpoint(subscription.endpoint)) return reply(200, { sent: false })
+
+  try {
+    await webpush.sendNotification(
+      subscription,
+      JSON.stringify({ title: 'Connect Four', body: "It's your turn!" }),
+      { TTL: 3600 },
+    )
+    return reply(200, { sent: true })
+  } catch (e) {
+    const status = (e as { statusCode?: number }).statusCode
+    if (status === 404 || status === 410) {
+      // The phone dropped this subscription: forget it.
+      await admin.from('push_subscriptions').delete().eq('user_id', opponentId)
+    } else {
+      console.error(`Connect Four push to ${opponentId} failed:`, e)
+    }
+    return reply(200, { sent: false })
+  }
+})

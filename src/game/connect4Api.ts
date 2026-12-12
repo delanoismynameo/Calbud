@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { supabaseKey, supabaseUrl } from '../lib/env'
 import type { Board, DiscColors, GameStatus, GameTimer, Player } from './connect4'
 
 // One shared game row per household: both players read and update the same row.
@@ -34,4 +35,24 @@ export async function saveConnect4Game(game: Connect4Game): Promise<void> {
     .from('connect4_games')
     .upsert(game, { onConflict: 'household_id' })
   if (error) throw new Error(error.message)
+}
+
+// Nudges the opponent's phone that it is their turn, through the
+// connect4-turn-push edge function. Best effort: every failure is swallowed so
+// a missing function or an offline phone never breaks the game.
+export async function notifyTurnPush(
+  householdId: string,
+  token: string | null | undefined,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  if (!token) return
+  try {
+    await fetchFn(`${supabaseUrl}/functions/v1/connect4-turn-push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: supabaseKey },
+      body: JSON.stringify({ household_id: householdId }),
+    })
+  } catch {
+    // The game does not depend on the nudge landing.
+  }
 }

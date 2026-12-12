@@ -95,3 +95,19 @@ body {
 .c4-win {
   box-shadow: inset 0 0 0 2.5px var(--c-c4-gold), inset 0 0 8px var(--c-c4-gold);
 }
+
+/* When the turn passes to you, the "Your turn" pill pulses twice with a gold
+   ring, so the cue is noticeable even out of the corner of your eye. */
+@keyframes c4-turn-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--c-c4-gold); }
+  20% { transform: scale(1.08); box-shadow: 0 0 0 5px var(--c-c4-gold); }
+  40% { transform: scale(1); box-shadow: 0 0 0 0 var(--c-c4-gold); }
+  60% { transform: scale(1.08); box-shadow: 0 0 0 5px var(--c-c4-gold); }
+  80% { transform: scale(1); box-shadow: 0 0 0 0 var(--c-c4-gold); }
+}
+.c4-turn-pulse {
+  animation: c4-turn-pulse 1s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .c4-turn-pulse { animation: none; }
+}
