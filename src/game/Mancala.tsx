@@ -24,20 +24,17 @@ interface Props {
 }
 
 // The pits hold real seeds: glossy gold marbles, like the game on the table.
-// Small counts get big marbles; past a dozen the pile turns back into a
-// number, because counting individual marbles stops being possible.
-const SEED_SHOWN_MAX = 12
-
-const seedSize = (count: number) => (count <= 4 ? 11 : count <= 9 ? 8 : 6)
+// The pile shrinks as it grows so every count stays visible — even a huge
+// pile is marbles, never a bare number.
+const seedSize = (count: number) =>
+  count <= 4 ? 11 : count <= 9 ? 8 : count <= 12 ? 6 : count <= 18 ? 5 : count <= 24 ? 4 : 3
 
 function Seeds({ count }: { count: number }) {
   if (count === 0) return null
-  if (count > SEED_SHOWN_MAX) {
-    return <span className="text-white font-bold tabular-nums">{count}</span>
-  }
   const size = seedSize(count)
+  const gap = count <= 9 ? 2 : 1
   return (
-    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center gap-0.5 w-full h-full p-[14%]">
+    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center w-full h-full p-[10%]" style={{ gap }}>
       {Array.from({ length: count }, (_, i) => (
         <span key={i} className="mancala-seed" style={{ width: size, height: size }} />
       ))}
@@ -377,18 +374,18 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               right), the opponent's along the top (mirrored so the loop
               reads counter-clockwise), my store on the right, theirs on the
               left — exactly the path the seeds travel. */}
-          <div ref={boardRef} className="relative max-w-sm mx-auto mancala-board rounded-3xl p-2.5">
+          <div ref={boardRef} className="relative max-w-sm mx-auto mancala-board rounded-3xl p-2">
             <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
-            <div className="flex items-stretch gap-1.5">
+            <div className="flex items-stretch gap-1">
               <div
                 data-slot={opponentStoreOf(myPlayer)}
                 aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
-                className="w-11 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
+                className="w-9 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-0.5 py-2 text-white">
                 <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight break-words">{partner.display_name}</span>
                 <span className="text-xl font-extrabold tabular-nums">{game.board[opponentStoreOf(myPlayer)]}</span>
               </div>
-              <div className="flex-1 grid grid-rows-2 gap-1.5">
-                <div className="grid grid-cols-6 gap-1.5">
+              <div className="flex-1 grid grid-rows-2 gap-1">
+                <div className="grid grid-cols-6 gap-1">
                   {pitsOf(other(myPlayer)).slice().reverse().map((pit) => (
                     <button
                       key={pit}
@@ -401,7 +398,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-6 gap-1.5">
+                <div className="grid grid-cols-6 gap-1">
                   {pitsOf(myPlayer).map((pit) => (
                     <button
                       key={pit}
@@ -419,7 +416,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <div
                 data-slot={storeOf(myPlayer)}
                 aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
-                className="w-11 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
+                className="w-9 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-0.5 py-2 text-white">
                 <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight">You</span>
                 <span className="text-xl font-extrabold tabular-nums">{game.board[storeOf(myPlayer)]}</span>
               </div>
