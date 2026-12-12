@@ -5,11 +5,13 @@ import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, shouldBuzz, timerRemaining, type Board, type DiscColors, type GameTimer, type Player } from './connect4'
+import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, shouldBuzz, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
 import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
 import { gameOutcome } from './gameOutcome'
+import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 import GameResult from './GameResult'
 
 // Connect Four against the other person in your household. Both phones share
@@ -21,6 +23,59 @@ type DiscStyle = CSSProperties & Record<'--drop-from', string>
 
 // Clock lengths offered for a timed game; null is "no clock".
 const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
+
+// The two ways to play: with the household partner on the shared Supabase
+// row, or against the computer on this device only. The computer game never
+// touches the shared row, so it can run while a household game is active and
+// its wins never count toward the tallies.
+type Mode = 'partner' | 'computer'
+
+const MODE_KEY = 'calbud-c4-mode'
+const localKey = (householdId: string) => `calbud-c4-local-${householdId}`
+
+// This device's game against the computer, kept in localStorage.
+interface LocalC4 {
+  cells: Board
+  turn: Player
+  status: GameStatus
+  winner: Player | null
+  winLine: number[] | null
+  startedBy: Player
+  // Wins on this device only; they never touch the household tallies.
+  wins: [number, number]
+}
+
+// What the board draws: the shared household game, or the local computer game.
+interface C4View {
+  cells: Board
+  turn: Player
+  status: GameStatus
+  winner: Player | null
+  win_line: number[] | null
+  wins_one: number
+  wins_two: number
+  colors: DiscColors
+  timer: GameTimer | null
+}
+
+const isMode = (value: unknown): value is Mode => value === 'partner' || value === 'computer'
+
+const isCells = (value: unknown): value is Board =>
+  Array.isArray(value) &&
+  value.length === ROWS * COLS &&
+  value.every((cell) => cell === null || cell === 0 || cell === 1)
+
+const isLocalC4 = (value: unknown): value is LocalC4 =>
+  isRecord(value) &&
+  isCells(value.cells) &&
+  (value.turn === 0 || value.turn === 1) &&
+  (value.status === 'playing' || value.status === 'won' || value.status === 'draw' || value.status === 'timeout') &&
+  (value.winner === null || value.winner === 0 || value.winner === 1) &&
+  (value.winLine === null || Array.isArray(value.winLine)) &&
+  (value.startedBy === 0 || value.startedBy === 1) &&
+  Array.isArray(value.wins) &&
+  value.wins.length === 2 &&
+  value.wins.every((n) => typeof n === 'number')
 
 interface Props {
   householdId: string
@@ -37,6 +92,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const [showColors, setShowColors] = useState(false)
   const [showTimer, setShowTimer] = useState(false)
   const [showAlerts, setShowAlerts] = useState(false)
+  // Partner game or the local computer game; remembered across reloads.
+  const [mode, setMode] = useState<Mode>(() => loadLocalGame(MODE_KEY, isMode) ?? 'partner')
+  // The computer game lives on this device only, in localStorage.
+  const [local, setLocal] = useState<LocalC4 | null>(() => loadLocalGame(localKey(householdId), isLocalC4))
   // Drives the one-shot pulse on the status pill when the turn passes to you.
   const [pulsing, setPulsing] = useState(false)
   // The device's turn-chime opt-in, read from localStorage on mount.
@@ -49,42 +108,68 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // Ticks once a second so the clocks count down between saves.
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const myPlayer: Player = game ? (game.player_one === me.id ? 0 : 1) : 0
-  const myTurn = !!game && game.status === 'playing' && game.turn === myPlayer && !busy
+  const myPlayer: Player = mode === 'computer' ? 0 : game ? (game.player_one === me.id ? 0 : 1) : 0
+  // What the board shows: the shared household game, or this device's game
+  // against the computer.
+  const view: C4View | null = mode === 'computer'
+    ? local && {
+        cells: local.cells,
+        turn: local.turn,
+        status: local.status,
+        winner: local.winner,
+        win_line: local.winLine,
+        wins_one: local.wins[0],
+        wins_two: local.wins[1],
+        colors: {},
+        timer: null,
+      }
+    : game
+  const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
+  // The opponent's name on the cards and the end screen.
+  const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
 
-  const statusText = !game
+  const statusText = !view
     ? null
-    : game.status === 'won'
-      ? game.winner === myPlayer ? 'You win!' : `${partner.display_name} wins!`
-      : game.status === 'draw'
+    : view.status === 'won'
+      ? view.winner === myPlayer ? 'You win!' : `${rivalName} wins!`
+      : view.status === 'draw'
         ? "It's a draw!"
-        : game.status === 'timeout'
-          ? game.winner === myPlayer
-            ? `You win — ${partner.display_name} ran out of time!`
-            : `${partner.display_name} wins — you ran out of time!`
-          : game.turn === myPlayer
+        : view.status === 'timeout'
+          ? view.winner === myPlayer
+            ? `You win — ${rivalName} ran out of time!`
+            : `${rivalName} wins — you ran out of time!`
+          : view.turn === myPlayer
             ? 'Your turn'
-            : `${partner.display_name}'s turn`
+            : mode === 'computer'
+              ? 'Computer is thinking…'
+              : `${rivalName}'s turn`
 
   // The shared end-of-game screen: shows whenever the game is over. A
   // timeout keeps its "ran out of time" reason as the headline.
-  const outcome = game ? gameOutcome(game.status !== 'playing', game.winner, myPlayer) : null
-  // The series tally for the card, mapped to this player.
-  const mySeriesWins = game ? (myPlayer === 0 ? game.wins_one : game.wins_two) : 0
-  const theirSeriesWins = game ? (game.wins_one + game.wins_two) - mySeriesWins : 0
+  const outcome = view ? gameOutcome(view.status !== 'playing', view.winner, myPlayer) : null
+  // The series tally for the card, mapped to this player. Against the
+  // computer these are the wins of the games played on this device.
+  const mySeriesWins = view ? (myPlayer === 0 ? view.wins_one : view.wins_two) : 0
+  const theirSeriesWins = view ? (view.wins_one + view.wins_two) - mySeriesWins : 0
 
   // Seconds left on both clocks, or null when the game has no timer.
-  const remaining = game?.timer ? timerRemaining(game.timer, game.turn, game.status, nowMs) : null
+  const remaining = view?.timer ? timerRemaining(view.timer, view.turn, view.status, nowMs) : null
 
   // The clock can only be chosen at the start of a match: before the first
   // disc lands. Changing it mid-game would reset both clocks.
-  const boardEmpty = game ? game.cells.every((cell) => cell === null) : true
+  const boardEmpty = view ? view.cells.every((cell) => cell === null) : true
 
   // Disc colors: a color picked in the game wins; otherwise the two people's
   // Calbud colors, or red/blue when those are too similar to tell apart.
+  // Against the computer you keep your own color and the computer takes the
+  // first palette color that is easy to tell apart from yours.
   const [calbudA, calbudB] = defaultGameColors(me.color, partner.color)
   const discColor = (player: Player): string => {
-    const picked = game?.colors?.[player]
+    if (mode === 'computer') {
+      if (player === 0) return me.color
+      return C4_PALETTE.find((color) => !similarColors(me.color, color)) ?? C4_PALETTE[0]
+    }
+    const picked = view?.colors?.[player]
     return picked ?? (player === 0 ? calbudA : calbudB)
   }
 
@@ -93,37 +178,37 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const prevCells = useRef<Board | null>(null)
   const dropping = useMemo(() => {
     const set = new Set<number>()
-    if (prevCells.current && game) {
-      for (let i = 0; i < game.cells.length; i++) {
-        if (game.cells[i] !== null && prevCells.current[i] === null) set.add(i)
+    if (prevCells.current && view) {
+      for (let i = 0; i < view.cells.length; i++) {
+        if (view.cells[i] !== null && prevCells.current[i] === null) set.add(i)
       }
     }
     return set
-  }, [game?.cells])
+  }, [view?.cells])
   useEffect(() => {
-    prevCells.current = game ? [...game.cells] : null
-  }, [game?.cells])
+    prevCells.current = view ? [...view.cells] : null
+  }, [view?.cells])
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
   const prevTurn = useRef<Player | null>(null)
   useEffect(() => {
-    const turn = game?.turn ?? null
-    if (game && game.status === 'playing' && game.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
+    const turn = view?.turn ?? null
+    if (view && view.status === 'playing' && view.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
       navigator.vibrate?.(80)
       setPulsing(true)
       if (isC4SoundEnabled()) playTurnChime()
     }
     prevTurn.current = turn
-  }, [game, myPlayer])
+  }, [view, myPlayer])
 
   // Keep the clocks ticking while a timed game is in progress.
   useEffect(() => {
-    if (!game || game.status !== 'playing' || !game.timer) return
+    if (!view || view.status !== 'playing' || !view.timer) return
     const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => window.clearInterval(id)
-  }, [game?.status, game?.timer])
+  }, [view?.status, view?.timer])
 
   // Show the new state right away; realtime keeps the other phone in step.
   const showGame = (next: Connect4Game) => {
@@ -147,6 +232,66 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     }
   }
 
+  // The computer game lives on this device only: apply one move to it and
+  // remember it, so it survives a reload. Nothing here touches the shared row.
+  const setLocalMove = (outcome: MoveOutcome) => {
+    setLocal((prev) => {
+      if (!prev) return prev
+      const next: LocalC4 = {
+        ...prev,
+        cells: outcome.board,
+        turn: outcome.nextTurn,
+        status: outcome.status,
+        winner: outcome.winner,
+        winLine: outcome.winLine,
+        wins: [
+          prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
+          prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
+        ],
+      }
+      saveLocalGame(localKey(householdId), next)
+      return next
+    })
+  }
+
+  const startLocalGame = () => {
+    const next: LocalC4 = {
+      cells: emptyBoard(),
+      turn: 0,
+      status: 'playing',
+      winner: null,
+      winLine: null,
+      startedBy: 0,
+      wins: [0, 0],
+    }
+    setLocal(next)
+    saveLocalGame(localKey(householdId), next)
+  }
+
+  const switchMode = (next: Mode) => {
+    setMode(next)
+    // The Colors, Timer and Alerts panels belong to the partner game.
+    setShowColors(false)
+    setShowTimer(false)
+    setShowAlerts(false)
+    saveLocalGame(MODE_KEY, next)
+  }
+
+  // The computer's turn: think for a moment, then drop. This game never
+  // touches the shared row, so a household game can run alongside it.
+  useEffect(() => {
+    if (mode !== 'computer' || !local || local.status !== 'playing' || local.turn !== 1) return
+    let cancelled = false
+    const id = window.setTimeout(() => {
+      if (cancelled) return
+      const col = computerColumn(local.cells, 1)
+      if (col === null) return
+      const outcome = applyMove(local.cells, col, 1)
+      if (outcome) setLocalMove(outcome)
+    }, 650)
+    return () => { cancelled = true; window.clearTimeout(id) }
+  }, [mode, local])
+
   const startGame = async () => {
     const next: Connect4Game = {
       household_id: householdId,
@@ -167,11 +312,16 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   }
 
   const drop = async (col: number) => {
-    if (!game || !myTurn) return
+    if (!view || !myTurn) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
-    const outcome = applyMove(game.cells, col, myPlayer)
+    const outcome = applyMove(view.cells, col, myPlayer)
     if (!outcome) return
+    if (mode === 'computer') {
+      setLocalMove(outcome)
+      return
+    }
+    if (!game) return
     const winner = outcome.winner
     const next: Connect4Game = {
       ...game,
@@ -198,7 +348,25 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   }
 
   const newGame = async () => {
-    if (!game || busy) return
+    if (busy) return
+    if (mode === 'computer') {
+      if (!local) return
+      // The next game starts with the other side, so neither goes first twice.
+      const nextStarter = other(local.startedBy)
+      const next: LocalC4 = {
+        cells: emptyBoard(),
+        turn: nextStarter,
+        status: 'playing',
+        winner: null,
+        winLine: null,
+        startedBy: nextStarter,
+        wins: local.wins,
+      }
+      setLocal(next)
+      saveLocalGame(localKey(householdId), next)
+      return
+    }
+    if (!game) return
     // The next game starts with the other player, so neither has first move twice.
     const nextStarter = other(game.started_by)
     const next: Connect4Game = {
@@ -271,8 +439,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   }
 
   // A clock that hits zero ends the game: the side to move loses on time.
+  // Only the partner game has a clock.
   useEffect(() => {
-    if (!game || busy || game.status !== 'playing' || !game.timer) return
+    if (mode !== 'partner' || !game || busy || game.status !== 'playing' || !game.timer) return
     const left = timerRemaining(game.timer, game.turn, game.status, nowMs)[game.turn]
     if (left > 0) return
     const times: [number, number] = [game.timer.times[0], game.timer.times[1]]
@@ -287,7 +456,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       },
       'Could not record the timeout. Try again.',
     )
-  }, [game, busy, nowMs])
+  }, [mode, game, busy, nowMs])
 
   const pickColor = async (player: Player, color: string) => {
     if (!game || busy) return
@@ -315,54 +484,77 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           {backButton}
           <h1 className="flex-1 text-center text-2xl font-extrabold text-ink">Connect Four</h1>
         </div>
-        {game && (
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => { setShowColors(!showColors) }}
-              aria-expanded={showColors}
-              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-              Colors
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowTimer(!showTimer) }}
-              aria-expanded={showTimer}
-              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-              Timer
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowAlerts(!showAlerts) }}
-              aria-expanded={showAlerts}
-              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-              Alerts
-            </button>
-          </div>
-        )}
+        <div className="flex items-center justify-end gap-1.5">
+          {mode === 'partner' && game && (
+            <>
+              <button
+                type="button"
+                onClick={() => { setShowColors(!showColors) }}
+                aria-expanded={showColors}
+                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+                Colors
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowTimer(!showTimer) }}
+                aria-expanded={showTimer}
+                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+                Timer
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowAlerts(!showAlerts) }}
+                aria-expanded={showAlerts}
+                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+                Alerts
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => { switchMode(mode === 'partner' ? 'computer' : 'partner') }}
+            className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+            {mode === 'partner' ? 'vs Computer' : 'With partner'}
+          </button>
+        </div>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
 
-      {!game ? (
+      {!view ? (
         <div className="text-center space-y-3 pt-2">
-          <p className="text-muted">Play Connect Four with {partner.display_name}. Every drop syncs to their phone right away.</p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { void startGame() }}
-            className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-            Start game
-          </button>
+          {mode === 'computer' ? (
+            <>
+              <p className="text-muted">A quick game against the computer. Wins here stay on this device and never count toward the household tallies.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={startLocalGame}
+                className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                Play vs computer
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-muted">Play Connect Four with {partner.display_name}. Every drop syncs to their phone right away.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void startGame() }}
+                className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                Start game
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <>
           <div className="max-w-sm mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             {([myPlayer, other(myPlayer)] as Player[]).map((player, idx) => {
-              const wins = player === 0 ? game.wins_one : game.wins_two
-              const name = player === myPlayer ? me.display_name : partner.display_name
+              const wins = player === 0 ? view.wins_one : view.wins_two
+              const name = player === myPlayer ? me.display_name : rivalName
               const color = discColor(player)
               const gradient = discGradient(color)
-              const active = game.status === 'playing' && game.turn === player
+              const active = view.status === 'playing' && view.turn === player
               return (
                 <div key={player} className="contents">
                   {idx === 1 && <span aria-hidden="true" className="text-lg font-extrabold text-muted">–</span>}
@@ -396,11 +588,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               className={`inline-flex items-center gap-2 bg-game-accent text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
               onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
             >
-              {game.status === 'playing' && (
+              {view.status === 'playing' && (
                 <span
                   aria-hidden="true"
                   className="w-2.5 h-2.5 rounded-full ring-1 ring-white/70"
-                  style={{ backgroundColor: discColor(game.turn) }}
+                  style={{ backgroundColor: discColor(view.turn) }}
                 />
               )}
               {statusText}
@@ -412,8 +604,8 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const col = i % COLS
                 const row = Math.floor(i / COLS)
-                const cell = game.cells[i]
-                const inWinLine = game.win_line?.includes(i) ?? false
+                const cell = view.cells[i]
+                const inWinLine = view.win_line?.includes(i) ?? false
                 const color = cell !== null ? discColor(cell) : null
                 // The drop starts just above the top of the board: the disc's
                 // top edge sits a little above the board for every row, so it
@@ -449,11 +641,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               disabled={busy}
               onClick={() => { void newGame() }}
               className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-              {game.status === 'playing' ? 'New game' : 'Play again'}
+              {view.status === 'playing' ? 'New game' : 'Play again'}
             </button>
           </div>
 
-          {showColors && (
+          {showColors && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
               <p className="text-sm font-semibold text-ink">Disc colors</p>
               {([0, 1] as Player[]).map((player) => (
@@ -483,7 +675,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </div>
           )}
 
-          {showTimer && (
+          {showTimer && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
               <p className="text-sm font-semibold text-ink">Game clock</p>
               <div className="grid grid-cols-4 gap-1.5">
@@ -544,12 +736,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </div>
           )}
 
-          {game && outcome && (
+          {outcome && (
             <GameResult
               outcome={outcome}
-              partnerName={partner.display_name}
-              headline={game.status === 'timeout' ? statusText ?? undefined : undefined}
-              detail={`${me.display_name} ${mySeriesWins} – ${theirSeriesWins} ${partner.display_name}`}
+              partnerName={rivalName}
+              headline={view.status === 'timeout' ? statusText ?? undefined : undefined}
+              detail={`${me.display_name} ${mySeriesWins} – ${theirSeriesWins} ${rivalName}`}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />

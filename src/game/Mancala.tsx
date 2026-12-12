@@ -4,19 +4,69 @@ import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, needsRemoteSowAnimation, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, needsRemoteSowAnimation, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { computerPit } from './mancalaComputer'
 import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { notifyTurnPush } from './connect4Api'
 import { useMancalaGame } from './useMancalaGame'
 import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
 import { gameOutcome } from './gameOutcome'
+import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 import GameResult from './GameResult'
 
 // Mancala (Kalah) against the other person in your household, sharing one row
 // in Supabase like Connect Four, with the same turn cues: vibrate on Android,
 // pulse the status pill, chime if the sound opt-in is on, and a web push when
 // the app is closed (same connect4_push opt-in and edge function).
+
+// The two ways to play: with the household partner on the shared Supabase
+// row, or against the computer on this device only. The computer game never
+// touches the shared row, so it can run while a household game is active and
+// its wins never count toward the tallies.
+type Mode = 'partner' | 'computer'
+
+const MODE_KEY = 'calbud-mancala-mode'
+const localKey = (householdId: string) => `calbud-mancala-local-${householdId}`
+
+// This device's game against the computer, kept in localStorage.
+interface LocalMancala {
+  board: MancalaBoard
+  turn: Player
+  status: MancalaStatus
+  winner: Player | null
+  startedBy: Player
+  // Wins on this device only; they never touch the household tallies.
+  wins: [number, number]
+}
+
+// What the board draws: the shared household game, or the local computer game.
+interface MancalaView {
+  board: MancalaBoard
+  turn: Player
+  status: MancalaStatus
+  winner: Player | null
+  wins_one: number
+  wins_two: number
+}
+
+const isMode = (value: unknown): value is Mode => value === 'partner' || value === 'computer'
+
+const isBoard = (value: unknown): value is MancalaBoard =>
+  Array.isArray(value) &&
+  value.length === MANCALA_SLOTS &&
+  value.every((n) => typeof n === 'number')
+
+const isLocalMancala = (value: unknown): value is LocalMancala =>
+  isRecord(value) &&
+  isBoard(value.board) &&
+  (value.turn === 0 || value.turn === 1) &&
+  (value.status === 'playing' || value.status === 'finished') &&
+  (value.winner === null || value.winner === 0 || value.winner === 1) &&
+  (value.startedBy === 0 || value.startedBy === 1) &&
+  Array.isArray(value.wins) &&
+  value.wins.length === 2 &&
+  value.wins.every((n) => typeof n === 'number')
 
 interface Props {
   householdId: string
@@ -94,6 +144,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [showAlerts, setShowAlerts] = useState(false)
+  // Partner game or the local computer game; remembered across reloads.
+  const [mode, setMode] = useState<Mode>(() => loadLocalGame(MODE_KEY, isMode) ?? 'partner')
+  // The computer game lives on this device only, in localStorage.
+  const [local, setLocal] = useState<LocalMancala | null>(() => loadLocalGame(localKey(householdId), isLocalMancala))
   // Drives the one-shot pulse on the status pill when the turn passes to you.
   const [pulsing, setPulsing] = useState(false)
   // The device's turn-chime opt-in, read from localStorage on mount.
@@ -104,8 +158,22 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const [pushNote, setPushNote] = useState<string | null>(null)
   const pushEnabled = !!me.connect4_push
 
-  const myPlayer: Player = game ? (game.player_one === me.id ? 0 : 1) : 0
-  const myTurn = !!game && game.status === 'playing' && game.turn === myPlayer && !busy
+  const myPlayer: Player = mode === 'computer' ? 0 : game ? (game.player_one === me.id ? 0 : 1) : 0
+  // What the board shows: the shared household game, or this device's game
+  // against the computer.
+  const view: MancalaView | null = mode === 'computer'
+    ? local && {
+        board: local.board,
+        turn: local.turn,
+        status: local.status,
+        winner: local.winner,
+        wins_one: local.wins[0],
+        wins_two: local.wins[1],
+      }
+    : game
+  const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
+  // The opponent's name on the cards and the end screen.
+  const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
 
   // The board and its flying-seed overlay, for the sowing animation.
   const boardRef = useRef<HTMLDivElement>(null)
@@ -197,6 +265,17 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
   useEffect(() => {
     const g = sharedGame
+    if (mode === 'computer') {
+      // The household game keeps running in the background while this device
+      // plays the computer: stay current with its row, but show no animation
+      // and hold no board on this screen.
+      if (g) {
+        seenAt.current = g.updated_at
+        lastSharedRef.current = g
+      }
+      setHeldGame(null)
+      return
+    }
     if (!g) {
       seenAt.current = null
       lastSharedRef.current = null
@@ -230,28 +309,30 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       setBusy(false)
       setHeldGame(null)
     })
-  }, [sharedGame, myPlayer])
+  }, [sharedGame, myPlayer, mode])
 
-  const statusText = !game
+  const statusText = !view
     ? null
-    : game.status === 'finished'
-      ? game.winner === myPlayer
+    : view.status === 'finished'
+      ? view.winner === myPlayer
         ? 'You win!'
-        : game.winner === null
+        : view.winner === null
           ? "It's a draw!"
-          : `${partner.display_name} wins!`
-      : game.turn === myPlayer
+          : `${rivalName} wins!`
+      : view.turn === myPlayer
         ? 'Your turn'
-        : `${partner.display_name}'s turn`
+        : mode === 'computer'
+          ? 'Computer is moving…'
+          : `${rivalName}'s turn`
 
   // The score columns beside the board show both stores' totals.
-  const scores: [number, number] = game ? mancalaScores(game.board) : [0, 0]
+  const scores: [number, number] = view ? mancalaScores(view.board) : [0, 0]
   const myScore = myPlayer === 0 ? scores[0] : scores[1]
   const theirScore = myPlayer === 0 ? scores[1] : scores[0]
 
   // The shared end-of-game screen: shows whenever the game is over, with
   // the final store totals on the card.
-  const outcome = game ? gameOutcome(game.status !== 'playing', game.winner, myPlayer) : null
+  const outcome = view ? gameOutcome(view.status !== 'playing', view.winner, myPlayer) : null
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
@@ -261,14 +342,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const prevTurn = useRef<Player | null>(null)
   useEffect(() => {
     if (animating.current) return
-    const turn = game?.turn ?? null
-    if (game && game.status === 'playing' && game.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
+    const turn = view?.turn ?? null
+    if (view && view.status === 'playing' && view.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
       navigator.vibrate?.(80)
       setPulsing(true)
       if (isC4SoundEnabled()) playTurnChime()
     }
     prevTurn.current = turn
-  }, [game, myPlayer])
+  }, [view, myPlayer])
 
   // Show the new state right away; realtime keeps the other phone in step.
   const showGame = (next: MancalaGame) => {
@@ -292,6 +373,76 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     }
   }
 
+  // This device's game against the computer: apply one move and remember it,
+  // so it survives a reload. Nothing here touches the shared row.
+  const setLocalOutcome = (outcome: MoveOutcome) => {
+    setLocal((prev) => {
+      if (!prev) return prev
+      const next: LocalMancala = {
+        ...prev,
+        board: outcome.board,
+        turn: outcome.nextTurn,
+        status: outcome.status,
+        winner: outcome.winner,
+        wins: [
+          prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
+          prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
+        ],
+      }
+      saveLocalGame(localKey(householdId), next)
+      return next
+    })
+  }
+
+  const startLocalGame = () => {
+    const next: LocalMancala = {
+      board: emptyMancalaBoard(),
+      turn: 0,
+      status: 'playing',
+      winner: null,
+      startedBy: 0,
+      wins: [0, 0],
+    }
+    setLocal(next)
+    saveLocalGame(localKey(householdId), next)
+  }
+
+  const switchMode = (next: Mode) => {
+    setMode(next)
+    // The Alerts panel belongs to the partner game.
+    setShowAlerts(false)
+    saveLocalGame(MODE_KEY, next)
+  }
+
+  // The computer's turn: think for a moment, sow with the same marble-by-
+  // marble animation, then apply the move. The household game keeps running
+  // alongside it on the shared row.
+  useEffect(() => {
+    if (mode !== 'computer' || !local || local.status !== 'playing' || local.turn !== 1) return
+    let cancelled = false
+    const id = window.setTimeout(() => {
+      if (cancelled) return
+      void runComputerMove()
+    }, 650)
+    return () => { cancelled = true; window.clearTimeout(id) }
+  }, [mode, local])
+
+  const runComputerMove = async () => {
+    if (!local) return
+    const pit = computerPit(local.board, 1)
+    if (pit === null) return
+    setBusy(true)
+    try {
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        await animateMove(local.board, pit, 1)
+      }
+      const outcome = applyMancalaMove(local.board, pit, 1)
+      if (outcome) setLocalOutcome(outcome)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const startGame = async () => {
     const next: MancalaGame = {
       household_id: householdId,
@@ -310,21 +461,26 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   }
 
   const move = async (pit: number) => {
-    if (!game || !myTurn) return
+    if (!view || !myTurn) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
-    const outcome = applyMancalaMove(game.board, pit, myPlayer)
+    const outcome = applyMancalaMove(view.board, pit, myPlayer)
     if (!outcome) return
     // Fly the seeds around the board first (unless the user prefers reduced
     // motion), then save the move once the last seed has landed.
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setBusy(true)
       try {
-        await animateMove(game.board, pit, myPlayer)
+        await animateMove(view.board, pit, myPlayer)
       } finally {
         setBusy(false)
       }
     }
+    if (mode === 'computer') {
+      setLocalOutcome(outcome)
+      return
+    }
+    if (!game) return
     const winner = outcome.winner
     const next: MancalaGame = {
       ...game,
@@ -344,7 +500,24 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   }
 
   const newGame = async () => {
-    if (!game || busy) return
+    if (busy) return
+    if (mode === 'computer') {
+      if (!local) return
+      // The next game starts with the other side, so neither starts twice.
+      const nextStarter = other(local.startedBy)
+      const next: LocalMancala = {
+        board: emptyMancalaBoard(),
+        turn: nextStarter,
+        status: 'playing',
+        winner: null,
+        startedBy: nextStarter,
+        wins: local.wins,
+      }
+      setLocal(next)
+      saveLocalGame(localKey(householdId), next)
+      return
+    }
+    if (!game) return
     // The next game starts with the other player, so neither starts twice.
     const nextStarter = other(game.started_by)
     const next: MancalaGame = {
@@ -421,7 +594,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         {backButton}
-        {game && (
+        {mode === 'partner' && game && (
           <button
             type="button"
             onClick={() => { setShowAlerts(!showAlerts) }}
@@ -430,28 +603,49 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             Alerts
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => { switchMode(mode === 'partner' ? 'computer' : 'partner') }}
+          className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+          {mode === 'partner' ? 'vs Computer' : 'With partner'}
+        </button>
         <h1 className="ml-auto text-2xl font-extrabold text-ink">Mancala</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
 
-      {!game ? (
+      {!view ? (
         <div className="text-center space-y-3 pt-2">
-          <p className="text-muted">Play Mancala with {partner.display_name}. Every move syncs to their phone right away.</p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { void startGame() }}
-            className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-            Start game
-          </button>
+          {mode === 'computer' ? (
+            <>
+              <p className="text-muted">A quick game against the computer. Wins here stay on this device and never count toward the household tallies.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={startLocalGame}
+                className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                Play vs computer
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-muted">Play Mancala with {partner.display_name}. Every move syncs to their phone right away.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void startGame() }}
+                className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                Start game
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <>
           <div className="max-w-sm mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             {([myPlayer, other(myPlayer)] as Player[]).map((player, idx) => {
-              const wins = player === 0 ? game.wins_one : game.wins_two
-              const name = player === myPlayer ? me.display_name : partner.display_name
-              const active = game.status === 'playing' && game.turn === player
+              const wins = player === 0 ? view.wins_one : view.wins_two
+              const name = player === myPlayer ? me.display_name : rivalName
+              const active = view.status === 'playing' && view.turn === player
               return (
                 <div key={player} className="contents">
                   {idx === 1 && (
@@ -489,9 +683,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <div className="space-y-0.5">
                 <div
                   data-slot={opponentStoreOf(myPlayer)}
-                  aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
+                  aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(myPlayer)]} seeds`}
                   className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
-                  <StoreSeeds count={game.board[opponentStoreOf(myPlayer)]} />
+                  <StoreSeeds count={view.board[opponentStoreOf(myPlayer)]} />
                 </div>
                 <div className="grid grid-cols-2 gap-1">
                   {Array.from({ length: PITS_PER_SIDE }, (_, row) => {
@@ -501,20 +695,20 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       <Fragment key={row}>
                         <button
                           type="button"
-                          disabled={!myTurn || game.board[myPit] === 0}
+                          disabled={!myTurn || view.board[myPit] === 0}
                           data-slot={myPit}
                           onClick={() => { void move(myPit) }}
-                          aria-label={`Your pit: ${game.board[myPit]} seeds. Tap to sow ${game.board[myPit]}.`}
+                          aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
                           className="aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
-                          <Seeds count={game.board[myPit]} />
+                          <Seeds count={view.board[myPit]} />
                         </button>
                         <button
                           type="button"
                           disabled
                           data-slot={theirPit}
-                          aria-label={`${partner.display_name}'s pit: ${game.board[theirPit]} seeds`}
+                          aria-label={`${rivalName}'s pit: ${view.board[theirPit]} seeds`}
                           className="aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
-                          <Seeds count={game.board[theirPit]} />
+                          <Seeds count={view.board[theirPit]} />
                         </button>
                       </Fragment>
                     )
@@ -522,14 +716,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                 </div>
                 <div
                   data-slot={storeOf(myPlayer)}
-                  aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
+                  aria-label={`Your store: ${view.board[storeOf(myPlayer)]} seeds`}
                   className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
-                  <StoreSeeds count={game.board[storeOf(myPlayer)]} />
+                  <StoreSeeds count={view.board[storeOf(myPlayer)]} />
                 </div>
               </div>
             </div>
             <div className="flex-1 min-w-0 text-center">
-              <p className="text-xs font-semibold text-muted truncate">{partner.display_name}</p>
+              <p className="text-xs font-semibold text-muted truncate">{rivalName}</p>
               <p className="text-2xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
             </div>
           </div>
@@ -540,7 +734,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               disabled={busy}
               onClick={() => { void newGame() }}
               className="px-6 py-1.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-              {game.status === 'playing' ? 'New game' : 'Play again'}
+              {view.status === 'playing' ? 'New game' : 'Play again'}
             </button>
           </div>
 
@@ -578,11 +772,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </div>
           )}
 
-          {game && outcome && (
+          {outcome && (
             <GameResult
               outcome={outcome}
-              partnerName={partner.display_name}
-              detail={`${me.display_name} ${myScore} – ${theirScore} ${partner.display_name}`}
+              partnerName={rivalName}
+              detail={`${me.display_name} ${myScore} – ${theirScore} ${rivalName}`}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />
