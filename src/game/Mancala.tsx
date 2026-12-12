@@ -27,7 +27,7 @@ interface Props {
 // The pile shrinks as it grows so every count stays visible — even a huge
 // pile is marbles, never a bare number.
 const seedSize = (count: number) =>
-  count <= 4 ? 11 : count <= 9 ? 8 : count <= 12 ? 6 : count <= 18 ? 5 : count <= 24 ? 4 : 3
+  count <= 4 ? 15 : count <= 9 ? 11 : count <= 12 ? 8 : count <= 18 ? 6 : count <= 24 ? 5 : 4
 
 function Seeds({ count }: { count: number }) {
   if (count === 0) return null
@@ -43,7 +43,8 @@ function Seeds({ count }: { count: number }) {
 }
 
 // The stores pile their marbles too — a store filling up, like the real game.
-// The counts live in the score row above the board, not in the stores.
+// No text in the stores at all: the counts live in the score columns beside
+// the board.
 function StoreSeeds({ count }: { count: number }) {
   if (count === 0) return null
   const size = seedSize(count)
@@ -167,7 +168,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         ? 'Your turn'
         : `${partner.display_name}'s turn`
 
-  // The score row above the board shows both stores' totals.
+  // The score columns beside the board show both stores' totals.
   const scores: [number, number] = game ? mancalaScores(game.board) : [0, 0]
   const myScore = myPlayer === 0 ? scores[0] : scores[1]
   const theirScore = myPlayer === 0 ? scores[1] : scores[0]
@@ -329,23 +330,19 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-3">
-        <div className="flex items-center gap-3">
-          {backButton}
-          <h1 className="flex-1 text-center text-2xl font-extrabold text-ink">Mancala</h1>
-        </div>
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        {backButton}
         {game && (
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => { setShowAlerts(!showAlerts) }}
-              aria-expanded={showAlerts}
-              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-              Alerts
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => { setShowAlerts(!showAlerts) }}
+            aria-expanded={showAlerts}
+            className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+            Alerts
+          </button>
         )}
+        <h1 className="ml-auto text-2xl font-extrabold text-ink">Mancala</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
 
@@ -369,8 +366,15 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               const active = game.status === 'playing' && game.turn === player
               return (
                 <div key={player} className="contents">
-                  {idx === 1 && <span aria-hidden="true" className="text-lg font-extrabold text-muted">–</span>}
-                  <div className={`bg-card rounded-2xl shadow-card p-3 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  {idx === 1 && (
+                    <span
+                      className={`inline-flex items-center bg-c4-board-a text-white font-bold text-xs rounded-full px-3 py-1.5 ${pulsing ? 'c4-turn-pulse' : ''}`}
+                      onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
+                    >
+                      {statusText}
+                    </span>
+                  )}
+                  <div className={`bg-card rounded-2xl shadow-card p-2 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <p className="text-sm font-bold text-ink truncate">{name}</p>
                     <p className="text-lg font-extrabold text-ink leading-none">
                       {wins} <span className="text-xs font-semibold text-muted">wins</span>
@@ -381,72 +385,64 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             })}
           </div>
 
-          <div className="text-center">
-            <span
-              className={`inline-flex items-center gap-2 bg-c4-board-a text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
-              onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
-            >
-              {statusText}
-            </span>
-          </div>
-
-          {/* The score row above the board: both stores' totals. */}
-          <div className="flex items-center justify-center gap-2 bg-card rounded-2xl shadow-card px-4 py-2 max-w-xs mx-auto">
-            <p className="min-w-0 truncate text-sm font-bold text-ink">{me.display_name}</p>
-            <p className="text-xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
-            <span aria-hidden="true" className="text-lg font-extrabold text-muted">–</span>
-            <p className="text-xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
-            <p className="min-w-0 truncate text-sm font-bold text-ink">{partner.display_name}</p>
-          </div>
-
           {/* The board stands up: the opponent's store across the top, mine
               across the bottom, and the pits in two columns — mine on the
               left sown top to bottom, theirs on the right sown bottom to
-              top, so the loop still runs the same counter-clockwise path. */}
-          <div ref={boardRef} className="relative w-full max-w-44 mx-auto mancala-board rounded-3xl p-2">
-            <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
-            <div className="space-y-1">
-              <div
-                data-slot={opponentStoreOf(myPlayer)}
-                aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
-                className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-white">
-                <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight break-words">{partner.display_name}</span>
-                <StoreSeeds count={game.board[opponentStoreOf(myPlayer)]} />
+              top, so the loop still runs the same counter-clockwise path.
+              The two store totals sit in columns on either side of the
+              board, so the page needs no scrolling on a phone. */}
+          <div className="flex items-center justify-center gap-1.5">
+            <div className="flex-1 min-w-0 text-center">
+              <p className="text-xs font-semibold text-muted truncate">{me.display_name}</p>
+              <p className="text-2xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
+            </div>
+            <div ref={boardRef} className="relative shrink-0 w-full max-w-44 mancala-board rounded-3xl p-2">
+              <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
+              <div className="space-y-1">
+                <div
+                  data-slot={opponentStoreOf(myPlayer)}
+                  aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
+                  className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-2 flex flex-col items-center justify-center text-white">
+                  <StoreSeeds count={game.board[opponentStoreOf(myPlayer)]} />
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {Array.from({ length: PITS_PER_SIDE }, (_, row) => {
+                    const myPit = pitsOf(myPlayer)[row]
+                    const theirPit = pitsOf(other(myPlayer))[PITS_PER_SIDE - 1 - row]
+                    return (
+                      <Fragment key={row}>
+                        <button
+                          type="button"
+                          disabled={!myTurn || game.board[myPit] === 0}
+                          data-slot={myPit}
+                          onClick={() => { void move(myPit) }}
+                          aria-label={`Your pit: ${game.board[myPit]} seeds. Tap to sow ${game.board[myPit]}.`}
+                          className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
+                          <Seeds count={game.board[myPit]} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled
+                          data-slot={theirPit}
+                          aria-label={`${partner.display_name}'s pit: ${game.board[theirPit]} seeds`}
+                          className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
+                          <Seeds count={game.board[theirPit]} />
+                        </button>
+                      </Fragment>
+                    )
+                  })}
+                </div>
+                <div
+                  data-slot={storeOf(myPlayer)}
+                  aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
+                  className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-2 flex flex-col items-center justify-center text-white">
+                  <StoreSeeds count={game.board[storeOf(myPlayer)]} />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1">
-                {Array.from({ length: PITS_PER_SIDE }, (_, row) => {
-                  const myPit = pitsOf(myPlayer)[row]
-                  const theirPit = pitsOf(other(myPlayer))[PITS_PER_SIDE - 1 - row]
-                  return (
-                    <Fragment key={row}>
-                      <button
-                        type="button"
-                        disabled={!myTurn || game.board[myPit] === 0}
-                        data-slot={myPit}
-                        onClick={() => { void move(myPit) }}
-                        aria-label={`Your pit: ${game.board[myPit]} seeds. Tap to sow ${game.board[myPit]}.`}
-                        className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
-                        <Seeds count={game.board[myPit]} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled
-                        data-slot={theirPit}
-                        aria-label={`${partner.display_name}'s pit: ${game.board[theirPit]} seeds`}
-                        className="aspect-[5/4] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
-                        <Seeds count={game.board[theirPit]} />
-                      </button>
-                    </Fragment>
-                  )
-                })}
-              </div>
-              <div
-                data-slot={storeOf(myPlayer)}
-                aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
-                className="rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-white">
-                <span className="text-[10px] font-semibold uppercase opacity-80">You</span>
-                <StoreSeeds count={game.board[storeOf(myPlayer)]} />
-              </div>
+            </div>
+            <div className="flex-1 min-w-0 text-center">
+              <p className="text-xs font-semibold text-muted truncate">{partner.display_name}</p>
+              <p className="text-2xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
             </div>
           </div>
 
@@ -455,7 +451,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               type="button"
               disabled={busy}
               onClick={() => { void newGame() }}
-              className="px-6 py-2.5 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+              className="px-6 py-2 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
               {game.status === 'playing' ? 'New game' : 'Play again'}
             </button>
           </div>
