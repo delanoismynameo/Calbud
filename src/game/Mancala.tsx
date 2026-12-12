@@ -27,36 +27,53 @@ interface Props {
 
 // The pits hold real seeds: glossy gold marbles, like the game on the table.
 // The pile shrinks as it grows so every count stays visible — even a huge
-// pile is marbles, never a bare number.
+// pile is marbles, never a bare number. Marbles are grouped in PAIRS so a
+// count reads in 2s: an odd count ends in a lone marble.
 const seedSize = (count: number) =>
   count <= 4 ? 15 : count <= 9 ? 11 : count <= 12 ? 8 : count <= 18 ? 6 : count <= 24 ? 5 : 4
+
+// One pair (or a lone marble): the two marbles sit tight, pairs sit apart.
+const SEED_PAIR_GAP = 1
+const SEED_GROUP_GAP = 2
+
+function SeedPair({ size, lone = false }: { size: number; lone?: boolean }) {
+  if (lone) return <span className="mancala-seed" style={{ width: size, height: size }} />
+  return (
+    <span className="inline-flex" style={{ gap: SEED_PAIR_GAP }}>
+      <span className="mancala-seed" style={{ width: size, height: size }} />
+      <span className="mancala-seed" style={{ width: size, height: size }} />
+    </span>
+  )
+}
+
+// The marbles of one pile, wrapped in pairs that fill the box in rows.
+function seedPiles(count: number, size: number) {
+  const pairs = Array.from({ length: Math.floor(count / 2) }, (_, i) => (
+    <SeedPair key={i} size={size} />
+  ))
+  return count % 2 === 1 ? [...pairs, <SeedPair key="lone" size={size} lone />] : pairs
+}
 
 function Seeds({ count }: { count: number }) {
   if (count === 0) return null
   const size = seedSize(count)
-  const gap = count <= 9 ? 2 : 1
   return (
-    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center w-full h-full p-[10%]" style={{ gap }}>
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} className="mancala-seed" style={{ width: size, height: size }} />
-      ))}
+    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center w-full h-full p-[10%]" style={{ gap: SEED_GROUP_GAP }}>
+      {seedPiles(count, size)}
     </span>
   )
 }
 
 // The stores pile their marbles too — a store filling up, like the real game.
-// Bigger marbles than the pits, so a full store wraps into several rows and
-// fills the store instead of sitting as one thin line. No text in the stores
-// at all: the counts live in the score columns beside the board.
+// Same pair grouping as the pits, in bigger marbles, so a full store wraps
+// into several rows and fills the store. No text in the stores at all: the
+// counts live in the score columns beside the board.
 function StoreSeeds({ count }: { count: number }) {
   if (count === 0) return null
   const size = 10
-  const gap = 2
   return (
-    <span aria-hidden="true" className="flex-1 min-h-0 w-full flex flex-wrap content-end items-center justify-center overflow-hidden" style={{ gap }}>
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} className="mancala-seed" style={{ width: size, height: size }} />
-      ))}
+    <span aria-hidden="true" className="flex-1 min-h-0 w-full flex flex-wrap content-end items-center justify-center overflow-hidden" style={{ gap: SEED_GROUP_GAP }}>
+      {seedPiles(count, size)}
     </span>
   )
 }
