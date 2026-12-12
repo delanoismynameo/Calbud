@@ -38,11 +38,13 @@ export async function saveConnect4Game(game: Connect4Game): Promise<void> {
 }
 
 // Nudges the opponent's phone that it is their turn, through the
-// connect4-turn-push edge function. Best effort: every failure is swallowed so
-// a missing function or an offline phone never breaks the game.
+// connect4-turn-push edge function (shared by all mini games: `game` picks
+// the table and the notification title). Best effort: every failure is
+// swallowed so a missing function or an offline phone never breaks the game.
 export async function notifyTurnPush(
   householdId: string,
   token: string | null | undefined,
+  game: 'connect4' | 'mancala' = 'connect4',
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) return
@@ -50,7 +52,7 @@ export async function notifyTurnPush(
     await fetchFn(`${supabaseUrl}/functions/v1/connect4-turn-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: supabaseKey },
-      body: JSON.stringify({ household_id: householdId }),
+      body: JSON.stringify({ household_id: householdId, game }),
     })
   } catch {
     // The game does not depend on the nudge landing.

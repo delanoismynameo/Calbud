@@ -11,17 +11,23 @@ import WeekCard from '../dashboard/WeekCard'
 import WeekPlan from './WeekPlan'
 import PersonDay from '../household/PersonDay'
 import ConnectFour from '../game/ConnectFour'
+import Mancala from '../game/Mancala'
+import MiniGames from '../game/MiniGames'
 import { useConnect4Game } from '../game/useConnect4Game'
+import { useMancalaGame } from '../game/useMancalaGame'
+import { combinedWins } from '../game/gameWins'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
 import { installPrompt } from '../pwa/installPromptInstance'
 import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
-  const [viewing, setViewing] = useState<'me' | 'partner' | 'game' | null>(null)
+  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | null>(null)
   const { session } = useAuth()
   const { profile, household, partner } = useProfile()
   const { game: c4Game } = useConnect4Game(household?.id)
+  const { game: mancalaGame } = useMancalaGame(household?.id)
+  const totalWins = combinedWins([c4Game, mancalaGame], profile?.id, partner?.id)
 
   const canInstall = useCanInstall()
 
@@ -38,8 +44,22 @@ export default function Us() {
   if (viewing === 'partner' && partner) {
     return <PersonDay person={partner} onBack={() => setViewing(null)} />
   }
-  if (viewing === 'game' && household && partner && profile) {
-    return <ConnectFour householdId={household.id} me={profile} partner={partner} onBack={() => setViewing(null)} />
+  if (viewing === 'minigames' && household && partner && profile) {
+    return (
+      <MiniGames
+        householdId={household.id}
+        me={profile}
+        partner={partner}
+        onBack={() => setViewing(null)}
+        onOpen={(game) => setViewing(game)}
+      />
+    )
+  }
+  if (viewing === 'connect4' && household && partner && profile) {
+    return <ConnectFour householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+  }
+  if (viewing === 'mancala' && household && partner && profile) {
+    return <Mancala householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
   }
 
   return (
@@ -89,13 +109,11 @@ export default function Us() {
               </div>
               {partner && (
                 <div className="max-w-sm mx-auto">
-                  <button type="button" onClick={() => setViewing('game')} className="bg-card rounded-3xl shadow-card p-4 w-full flex items-center justify-between">
-                    <span className="font-semibold text-ink">Connect Four</span>
+                  <button type="button" onClick={() => setViewing('minigames')} className="bg-card rounded-3xl shadow-card p-4 w-full flex items-center justify-between">
+                    <span className="font-semibold text-ink">Mini games</span>
                     <span className="text-sm text-muted">
-                      {c4Game && profile
-                        ? c4Game.player_one === profile.id
-                          ? `${profile.display_name} ${c4Game.wins_one} – ${c4Game.wins_two} ${partner.display_name}`
-                          : `${partner.display_name} ${c4Game.wins_two} – ${c4Game.wins_one} ${profile.display_name}`
+                      {profile && totalWins
+                        ? `${profile.display_name} ${totalWins[0]} – ${totalWins[1]} ${partner.display_name}`
                         : `Play with ${partner.display_name} →`}
                     </span>
                   </button>

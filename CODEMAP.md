@@ -108,10 +108,16 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 
 ### src/game/
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `Mancala.tsx`: Mancala (default). _Mancala (Kalah) against the other person in your household, sharing one row in Supabase like Connect Four, with the same turn cues: vibrate…_
+- `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime. _The "your turn" chime for Connect Four, plus this device's opt-in. Browsers block audio until the page sees a user gesture, so the game…_
 - `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
 - `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: Connect4Game. _One shared game row per household: both players read and update the same row._
+- `gameWins.ts` (tested): combinedWins; types: GameWins. _The mini games hub: every game keeps its own win tallies on its shared row (wins_one for player_one, wins_two for the other). This helper…_
+- `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row, realtime keeps the phones in…_
+- `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores; types: Player, MancalaBoard, MancalaStatus, MoveOutcome. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. The board is 14 slots: indices 0-5 are player one's pits, index 6…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
+- `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
 
 ### src/household/
 - `CopyCode.tsx`: CopyCode (default). _Invite code in monospace with a Copy button; used in setup and on the Us page._
@@ -246,3 +252,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261211120000_connect4_updates.sql`
 - `20261212000000_connect4_timer.sql`
 - `20261212120000_connect4_push.sql`
+- `20261213000000_mancala.sql`

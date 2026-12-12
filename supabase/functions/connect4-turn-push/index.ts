@@ -1,10 +1,11 @@
-// Sends the Connect Four "your turn" web push. The player who just moved calls
+// Sends the mini game "your turn" web push (Connect Four and Mancala share
+// this function and the connect4_push opt-in). The player who just moved calls
 // this right after their save succeeds; it reads the opponent's opt-in and
 // subscription with the service role (rows the mover's own client cannot see)
 // and sends the notification when the opponent opted in.
 //
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
-// POST { household_id: string } -> { sent: boolean }
+// POST { household_id: string, game?: 'connect4' | 'mancala' } -> { sent: boolean }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
@@ -52,13 +53,18 @@ Deno.serve(async (req) => {
   const { data: { user } } = await authClient.auth.getUser(token)
   if (!user) return reply(401, { error: 'Sign in first' })
 
-  let body: { household_id?: unknown }
+  let body: { household_id?: unknown; game?: unknown }
   try { body = await req.json() } catch { return reply(400, { error: 'Send JSON' }) }
   const householdId = typeof body.household_id === 'string' ? body.household_id : ''
   if (!householdId) return reply(400, { error: 'Send household_id' })
+  // Shared by the mini games: 'mancala' reads mancala_games, anything else is
+  // Connect Four (the default, so older clients keep working).
+  const game = body.game === 'mancala' ? 'mancala' : 'connect4'
+  const table = game === 'mancala' ? 'mancala_games' : 'connect4_games'
+  const gameName = game === 'mancala' ? 'Mancala' : 'Connect Four'
 
   const { data: gameData } = await admin
-    .from('connect4_games')
+    .from(table)
     .select('player_one, turn, status')
     .eq('household_id', householdId)
     .maybeSingle()
@@ -77,7 +83,8 @@ Deno.serve(async (req) => {
   const opponentTurn = isPlayerOne ? 1 : 0
   if (game.status !== 'playing' || game.turn !== opponentTurn) return reply(200, { sent: false })
 
-  // Only send when the opponent opted in to Connect Four turn pushes.
+  // Only send when the opponent opted in to mini game turn pushes (the same
+  // connect4_push flag covers every game).
   const { data: opponentProfile } = await admin.from('profiles').select('connect4_push').eq('id', opponentId).maybeSingle()
   const opponent = opponentProfile as { connect4_push: boolean } | null
   if (!opponent?.connect4_push) return reply(200, { sent: false })
@@ -89,7 +96,7 @@ Deno.serve(async (req) => {
   try {
     await webpush.sendNotification(
       subscription,
-      JSON.stringify({ title: 'Connect Four', body: "It's your turn!" }),
+      JSON.stringify({ title: gameName, body: "It's your turn!" }),
       { TTL: 3600 },
     )
     return reply(200, { sent: true })
@@ -99,7 +106,7 @@ Deno.serve(async (req) => {
       // The phone dropped this subscription: forget it.
       await admin.from('push_subscriptions').delete().eq('user_id', opponentId)
     } else {
-      console.error(`Connect Four push to ${opponentId} failed:`, e)
+      console.error(`${gameName} push to ${opponentId} failed:`, e)
     }
     return reply(200, { sent: false })
   }

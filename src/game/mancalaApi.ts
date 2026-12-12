@@ -1,0 +1,36 @@
+import { supabase } from '../lib/supabase'
+import type { MancalaBoard, MancalaStatus, Player } from './mancalaRules'
+
+// One shared Mancala row per household, exactly like connect4_games: both
+// players read and update the same row, realtime keeps the phones in step.
+export interface MancalaGame {
+  household_id: string
+  player_one: string
+  // 14 slots: 0-5 player one's pits, 6 player one's store,
+  // 7-12 player two's pits, 13 player two's store.
+  board: MancalaBoard
+  started_by: Player
+  turn: Player
+  status: MancalaStatus
+  winner: Player | null
+  wins_one: number
+  wins_two: number
+  updated_at: string
+}
+
+export async function fetchMancalaGame(householdId: string): Promise<MancalaGame | null> {
+  const { data, error } = await supabase
+    .from('mancala_games')
+    .select('*')
+    .eq('household_id', householdId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function saveMancalaGame(game: MancalaGame): Promise<void> {
+  const { error } = await supabase
+    .from('mancala_games')
+    .upsert(game, { onConflict: 'household_id' })
+  if (error) throw new Error(error.message)
+}
