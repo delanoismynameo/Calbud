@@ -70,9 +70,12 @@ body {
   color: var(--c-ink);
 }
 
-/* Connect Four: a disc that just landed drops in from above the board. */
+/* Connect Four: a disc that just landed drops in from just above the top of
+   the board. Each disc sets --drop-from so its top edge sits a little above
+   the board: its row number of cells up, plus the board padding and a little
+   air (see ConnectFour.tsx). */
 @keyframes c4-drop {
-  from { transform: translateY(-700%); }
+  from { transform: translateY(var(--drop-from, -700%)); }
   to { transform: translateY(0); }
 }
 .c4-drop {

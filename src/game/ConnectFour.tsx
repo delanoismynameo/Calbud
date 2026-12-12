@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
-import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, other, ROWS, type Board, type DiscColors, type Player } from './connect4'
+import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, shouldBuzz, timerRemaining, type Board, type DiscColors, type GameTimer, type Player } from './connect4'
 import { saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
 
 // Connect Four against the other person in your household. Both phones share
 // one row in Supabase, so every drop shows up on the other device right away.
+
+// Disc style plus the CSS variable that tells the drop animation where to
+// start (see .c4-drop in index.css).
+type DiscStyle = CSSProperties & Record<'--drop-from', string>
+
+// Clock lengths offered for a timed game; null is "no clock".
+const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
+
 interface Props {
   householdId: string
   me: Profile
@@ -19,6 +28,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [showColors, setShowColors] = useState(false)
+  const [showTimer, setShowTimer] = useState(false)
+  // Ticks once a second so the clocks count down between saves.
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const myPlayer: Player = game ? (game.player_one === me.id ? 0 : 1) : 0
   const myTurn = !!game && game.status === 'playing' && game.turn === myPlayer && !busy
@@ -29,9 +41,16 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       ? game.winner === myPlayer ? 'You win!' : `${partner.display_name} wins!`
       : game.status === 'draw'
         ? "It's a draw!"
-        : game.turn === myPlayer
-          ? 'Your turn'
-          : `${partner.display_name}'s turn`
+        : game.status === 'timeout'
+          ? game.winner === myPlayer
+            ? `You win — ${partner.display_name} ran out of time!`
+            : `${partner.display_name} wins — you ran out of time!`
+          : game.turn === myPlayer
+            ? 'Your turn'
+            : `${partner.display_name}'s turn`
+
+  // Seconds left on both clocks, or null when the game has no timer.
+  const remaining = game?.timer ? timerRemaining(game.timer, game.turn, game.status, nowMs) : null
 
   // Disc colors: a color picked in the game wins; otherwise the two people's
   // Calbud colors, or red/blue when those are too similar to tell apart.
@@ -56,6 +75,24 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   useEffect(() => {
     prevCells.current = game ? [...game.cells] : null
   }, [game?.cells])
+
+  // Buzz when the turn passes to this phone. No buzz on the first load:
+  // only when the turn actually changes hands.
+  const prevTurn = useRef<Player | null>(null)
+  useEffect(() => {
+    const turn = game?.turn ?? null
+    if (game && game.status === 'playing' && game.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
+      navigator.vibrate?.(80)
+    }
+    prevTurn.current = turn
+  }, [game, myPlayer])
+
+  // Keep the clocks ticking while a timed game is in progress.
+  useEffect(() => {
+    if (!game || game.status !== 'playing' || !game.timer) return
+    const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
+    return () => window.clearInterval(id)
+  }, [game?.status, game?.timer])
 
   // Show the new state right away; realtime keeps the other phone in step.
   const showGame = (next: Connect4Game) => {
@@ -88,6 +125,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       wins_one: 0,
       wins_two: 0,
       colors: {},
+      timer: null,
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not start the game. Try again.')
@@ -107,6 +145,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       win_line: outcome.winLine,
       wins_one: game.wins_one + (winner === 0 ? 1 : 0),
       wins_two: game.wins_two + (winner === 1 ? 1 : 0),
+      // The mover's clock pays for the time this turn took.
+      timer: game.timer
+        ? {
+            ...game.timer,
+            times: timerRemaining(game.timer, myPlayer, 'playing', Date.now()),
+            last: new Date().toISOString(),
+          }
+        : null,
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not make that move. Try again.')
@@ -124,10 +170,41 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       status: 'playing',
       winner: null,
       win_line: null,
+      // A new game starts both clocks fresh.
+      timer: game.timer
+        ? { seconds: game.timer.seconds, times: [game.timer.seconds, game.timer.seconds], last: new Date().toISOString() }
+        : null,
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not start a new game. Try again.')
   }
+
+  const setTimer = async (minutes: number | null) => {
+    if (!game || busy) return
+    const timer: GameTimer | null = minutes === null
+      ? null
+      : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
+    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+  }
+
+  // A clock that hits zero ends the game: the side to move loses on time.
+  useEffect(() => {
+    if (!game || busy || game.status !== 'playing' || !game.timer) return
+    const left = timerRemaining(game.timer, game.turn, game.status, nowMs)[game.turn]
+    if (left > 0) return
+    const times: [number, number] = [game.timer.times[0], game.timer.times[1]]
+    times[game.turn] = 0
+    void persist(
+      {
+        ...game,
+        status: 'timeout',
+        winner: other(game.turn),
+        timer: { ...game.timer, times, last: new Date().toISOString() },
+        updated_at: new Date().toISOString(),
+      },
+      'Could not record the timeout. Try again.',
+    )
+  }, [game, busy, nowMs])
 
   const pickColor = async (player: Player, color: string) => {
     if (!game || busy) return
@@ -154,13 +231,22 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         {backButton}
         <h1 className="flex-1 text-center text-2xl font-extrabold text-ink">Connect Four</h1>
         {game && (
-          <button
-            type="button"
-            onClick={() => { setShowColors(!showColors) }}
-            aria-expanded={showColors}
-            className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-            Colors
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => { setShowColors(!showColors) }}
+              aria-expanded={showColors}
+              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+              Colors
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowTimer(!showTimer) }}
+              aria-expanded={showTimer}
+              className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
+              Timer
+            </button>
+          </div>
         )}
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
@@ -194,11 +280,18 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                       className="w-8 h-8 rounded-full border-2 border-ink shrink-0"
                       style={{ backgroundColor: color, backgroundImage: gradient ?? undefined }}
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-ink truncate">{name}</p>
-                      <p className="text-lg font-extrabold text-ink leading-none">
-                        {wins} <span className="text-xs font-semibold text-muted">wins</span>
-                      </p>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-lg font-extrabold text-ink leading-none">
+                          {wins} <span className="text-xs font-semibold text-muted">wins</span>
+                        </p>
+                        {remaining && (
+                          <p className={`text-sm font-extrabold tabular-nums ${active ? 'text-ink' : 'text-muted'}`}>
+                            {formatClock(remaining[player])}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -223,9 +316,18 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             <div className="grid grid-cols-7 gap-1.5">
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const col = i % COLS
+                const row = Math.floor(i / COLS)
                 const cell = game.cells[i]
                 const inWinLine = game.win_line?.includes(i) ?? false
                 const color = cell !== null ? discColor(cell) : null
+                // The drop starts just above the top of the board: the disc's
+                // top edge sits a little above the board for every row, so it
+                // reads as entering from above and falls to its landing cell.
+                const discStyle: DiscStyle = {
+                  backgroundColor: color ?? undefined,
+                  backgroundImage: discGradient(color ?? '') ?? undefined,
+                  '--drop-from': `calc((${row} * (100% + 0.375rem) + 1.25rem) * -1)`,
+                }
                 return (
                   <button
                     key={i}
@@ -233,11 +335,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     disabled={!myTurn}
                     onClick={() => { void drop(col) }}
                     aria-label={`Drop a disc in column ${col + 1}`}
-                    className="aspect-square rounded-full bg-c4-hole shadow-inner overflow-hidden flex items-center justify-center disabled:cursor-default">
+                    className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
                         className={`w-full h-full rounded-full ${inWinLine ? 'c4-win' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
-                        style={{ backgroundColor: color, backgroundImage: discGradient(color) ?? undefined }}
+                        style={discStyle}
                       />
                     )}
                   </button>
@@ -283,6 +385,29 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {showTimer && (
+            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
+              <p className="text-sm font-semibold text-ink">Game clock</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {TIMER_OPTIONS.map((minutes) => {
+                  const picked = game.timer === null ? minutes === null : game.timer.seconds === (minutes ?? 0) * 60
+                  return (
+                    <button
+                      key={String(minutes)}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={picked}
+                      onClick={() => { void setTimer(minutes) }}
+                      className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-c4-board-a text-white border-c4-board-a' : 'bg-card text-ink border-line'}`}>
+                      {minutes === null ? 'Off' : `${minutes} min`}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-muted">Each player's clock only runs on their turn. Run out of time and you lose.</p>
             </div>
           )}
         </>

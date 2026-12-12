@@ -9,7 +9,7 @@ export const CELLS = ROWS * COLS
 export type Player = 0 | 1
 export type Cell = Player | null
 export type Board = Cell[]
-export type GameStatus = 'playing' | 'won' | 'draw'
+export type GameStatus = 'playing' | 'won' | 'draw' | 'timeout'
 
 export interface MoveOutcome {
   board: Board
@@ -31,7 +31,7 @@ export type DiscColors = Partial<Record<Player, string>>
 // The game's own palette for the in-game picker; independent of the Calbud
 // person colors, so it is plain constants here rather than CSS variables.
 export const C4_PALETTE = [
-  '#ef4444', '#3b82f6', '#10b981', '#eab308',
+  '#ef4444', '#3b82f6', '#2f855a', '#eab308',
   '#8b5cf6', '#f97316', '#ec4899', '#14b8a6',
 ] as const
 
@@ -92,6 +92,38 @@ export function discGradient(hex: string): string | null {
 
 export function emptyBoard(): Board {
   return Array<Cell>(CELLS).fill(null)
+}
+
+// A chess-style clock for the game: every player starts with `seconds`,
+// `times` holds what is left, and `last` is when the side to move's clock
+// last ran. A null timer (the column holds null) means no clock this game.
+export interface GameTimer {
+  seconds: number
+  times: [number, number]
+  last: string
+}
+
+// Seconds left for both players. Only the side to move's clock burns while
+// the game is still playing; a finished game shows the stored times as they are.
+export function timerRemaining(timer: GameTimer, turn: Player, status: GameStatus, nowMs: number): [number, number] {
+  const times: [number, number] = [timer.times[0], timer.times[1]]
+  if (status === 'playing') {
+    const elapsed = Math.max(0, (nowMs - Date.parse(timer.last)) / 1000)
+    times[turn] = Math.max(0, times[turn] - elapsed)
+  }
+  return times
+}
+
+// Total seconds as "m:ss", rounded up so a clock never shows below what is left.
+export function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+// True when the turn just changed hands, so the screen can buzz for the
+// player whose turn it became.
+export function shouldBuzz(prevTurn: Player | null, nextTurn: Player | null): boolean {
+  return prevTurn !== null && nextTurn !== null && prevTurn !== nextTurn
 }
 
 export function isBoardFull(board: Board): boolean {

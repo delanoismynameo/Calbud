@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, isBoardFull, other, similarColors, C4_PALETTE, type Board, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, formatClock, isBoardFull, other, shouldBuzz, similarColors, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -180,5 +180,45 @@ describe('discGradient', () => {
 
   it('returns null for malformed input', () => {
     expect(discGradient('not a color')).toBeNull()
+  })
+})
+
+describe('timerRemaining', () => {
+  const timer: GameTimer = { seconds: 300, times: [300, 300], last: '2026-12-12T08:00:00.000Z' }
+
+  it('burns only the side to move while playing', () => {
+    const now = Date.parse('2026-12-12T08:00:10.000Z')
+    expect(timerRemaining(timer, 0, 'playing', now)).toEqual([290, 300])
+    expect(timerRemaining(timer, 1, 'playing', now)).toEqual([300, 290])
+  })
+
+  it('freezes both clocks once the game is over', () => {
+    const now = Date.parse('2026-12-12T08:05:00.000Z')
+    expect(timerRemaining(timer, 0, 'timeout', now)).toEqual([300, 300])
+    expect(timerRemaining(timer, 1, 'won', now)).toEqual([300, 300])
+  })
+
+  it('never goes below zero', () => {
+    const now = Date.parse('2026-12-12T09:00:00.000Z')
+    expect(timerRemaining(timer, 0, 'playing', now)).toEqual([0, 300])
+  })
+})
+
+describe('formatClock', () => {
+  it('formats seconds as m:ss, rounded up', () => {
+    expect(formatClock(215)).toBe('3:35')
+    expect(formatClock(60)).toBe('1:00')
+    expect(formatClock(59.2)).toBe('1:00')
+    expect(formatClock(0)).toBe('0:00')
+  })
+})
+
+describe('shouldBuzz', () => {
+  it('buzzes only when the turn changes hands', () => {
+    expect(shouldBuzz(0, 1)).toBe(true)
+    expect(shouldBuzz(1, 0)).toBe(true)
+    expect(shouldBuzz(0, 0)).toBe(false)
+    expect(shouldBuzz(null, 0)).toBe(false)
+    expect(shouldBuzz(0, null)).toBe(false)
   })
 })
