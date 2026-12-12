@@ -43,12 +43,13 @@ function Seeds({ count }: { count: number }) {
 }
 
 // The stores pile their marbles too — a store filling up, like the real game.
-// No text in the stores at all: the counts live in the score columns beside
-// the board.
+// Bigger marbles than the pits, so a full store wraps into several rows and
+// fills the store instead of sitting as one thin line. No text in the stores
+// at all: the counts live in the score columns beside the board.
 function StoreSeeds({ count }: { count: number }) {
   if (count === 0) return null
-  const size = seedSize(count)
-  const gap = count <= 9 ? 2 : 1
+  const size = 10
+  const gap = 2
   return (
     <span aria-hidden="true" className="flex-1 min-h-0 w-full flex flex-wrap content-end items-center justify-center overflow-hidden" style={{ gap }}>
       {Array.from({ length: count }, (_, i) => (
@@ -332,7 +333,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         {backButton}
         {game && (
@@ -376,7 +377,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       {statusText}
                     </span>
                   )}
-                  <div className={`bg-card rounded-2xl shadow-card p-2 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <p className="text-sm font-bold text-ink truncate">{name}</p>
                     <p className="text-lg font-extrabold text-ink leading-none">
                       {wins} <span className="text-xs font-semibold text-muted">wins</span>
@@ -400,11 +401,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </div>
             <div ref={boardRef} className="relative shrink-0 w-full max-w-44 mancala-board rounded-3xl p-2">
               <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 <div
                   data-slot={opponentStoreOf(myPlayer)}
                   aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
-                  className="min-h-11 rounded-2xl bg-mancala-hole shadow-inner px-2 py-2 flex flex-col items-center justify-center text-white">
+                  className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
                   <StoreSeeds count={game.board[opponentStoreOf(myPlayer)]} />
                 </div>
                 <div className="grid grid-cols-2 gap-1">
@@ -437,7 +438,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                 <div
                   data-slot={storeOf(myPlayer)}
                   aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
-                  className="min-h-11 rounded-2xl bg-mancala-hole shadow-inner px-2 py-2 flex flex-col items-center justify-center text-white">
+                  className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
                   <StoreSeeds count={game.board[storeOf(myPlayer)]} />
                 </div>
               </div>
@@ -453,7 +454,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               type="button"
               disabled={busy}
               onClick={() => { void newGame() }}
-              className="px-6 py-2 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+              className="px-6 py-1.5 bg-c4-board-a text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
               {game.status === 'playing' ? 'New game' : 'Play again'}
             </button>
           </div>
