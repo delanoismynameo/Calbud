@@ -4,7 +4,7 @@ import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMancalaMove, emptyMancalaBoard, mancalaScores, other, pitsOf, storeOf, opponentStoreOf, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, mancalaScores, mancalaSowPath, other, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type Player } from './mancalaRules'
 import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { notifyTurnPush } from './connect4Api'
@@ -45,6 +45,11 @@ function Seeds({ count }: { count: number }) {
   )
 }
 
+// Seed flight: one marble travels from a pit to its landing slot, the way
+// seeds are sown by hand. Durations in ms.
+const FLIGHT_MS = 220
+const FLY_SEED_SIZE = 10
+
 export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const { session } = useAuth()
   const { game, loading, error } = useMancalaGame(householdId)
@@ -63,6 +68,80 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
   const myPlayer: Player = game ? (game.player_one === me.id ? 0 : 1) : 0
   const myTurn = !!game && game.status === 'playing' && game.turn === myPlayer && !busy
+
+  // The board and its flying-seed overlay, for the sowing animation.
+  const boardRef = useRef<HTMLDivElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
+
+  // The centre of a slot (pit or store) relative to the board element.
+  const slotCenter = (slot: number): { x: number; y: number } | null => {
+    const board = boardRef.current
+    const el = board?.querySelector<HTMLElement>(`[data-slot="${slot}"]`)
+    if (!board || !el) return null
+    const b = board.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2 }
+  }
+
+  // Fly one marble from one point to another; resolves when it lands.
+  const flySeed = (from: { x: number; y: number }, to: { x: number; y: number }, delay: number): Promise<void> => {
+    const overlay = overlayRef.current
+    if (!overlay) return Promise.resolve()
+    const seed = document.createElement('span')
+    seed.className = 'mancala-seed absolute'
+    seed.style.width = `${FLY_SEED_SIZE}px`
+    seed.style.height = `${FLY_SEED_SIZE}px`
+    overlay.appendChild(seed)
+    const anim = seed.animate(
+      [
+        { transform: `translate(${from.x - FLY_SEED_SIZE / 2}px, ${from.y - FLY_SEED_SIZE / 2}px)` },
+        { transform: `translate(${to.x - FLY_SEED_SIZE / 2}px, ${to.y - FLY_SEED_SIZE / 2}px)` },
+      ],
+      { duration: FLIGHT_MS, delay, easing: 'ease-in-out', fill: 'forwards' },
+    )
+    return anim.finished.catch(() => {}).then(() => { seed.remove() })
+  }
+
+  // A small bounce on a slot right as its seed lands, so the pit reacts.
+  const pulseSlot = (slot: number, delay: number) => {
+    const el = boardRef.current?.querySelector<HTMLElement>(`[data-slot="${slot}"]`)
+    el?.animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+      { duration: 160, delay: delay + FLIGHT_MS },
+    )
+  }
+
+  // Animate the seeds of one move travelling around the board: from the
+  // tapped pit to each landing slot in sowing order, and — when the move
+  // empties the mover's side — the leftover seeds sweeping into the store.
+  const animateMove = async (board: MancalaBoard, pit: number, player: Player): Promise<void> => {
+    const path = mancalaSowPath(board, pit, player)
+    const origin = slotCenter(pit)
+    if (!path || !origin || !boardRef.current) return
+    const stagger = path.slots.length > 8 ? 60 : 90
+    const flights: Promise<void>[] = []
+    path.slots.forEach((slot, i) => {
+      const to = slotCenter(slot)
+      if (!to) return
+      flights.push(flySeed(origin, to, i * stagger))
+      pulseSlot(slot, i * stagger)
+    })
+    if (sideEmpty(path.afterSow, player)) {
+      // The sweep: every leftover seed on the mover's side flies to the store.
+      const store = slotCenter(storeOf(player))
+      if (store) {
+        let extra = 0
+        for (const i of pitsOf(player)) {
+          for (let n = 0; n < path.afterSow[i]; n += 1) {
+            const from = slotCenter(i)
+            if (from) flights.push(flySeed(from, store, path.slots.length * stagger + 100 + extra * 40))
+            extra += 1
+          }
+        }
+      }
+    }
+    await Promise.all(flights)
+  }
 
   const statusText = !game
     ? null
@@ -134,6 +213,16 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     unlockAudio()
     const outcome = applyMancalaMove(game.board, pit, myPlayer)
     if (!outcome) return
+    // Fly the seeds around the board first (unless the user prefers reduced
+    // motion), then save the move once the last seed has landed.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setBusy(true)
+      try {
+        await animateMove(game.board, pit, myPlayer)
+      } finally {
+        setBusy(false)
+      }
+    }
     const winner = outcome.winner
     const next: MancalaGame = {
       ...game,
@@ -288,11 +377,13 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               right), the opponent's along the top (mirrored so the loop
               reads counter-clockwise), my store on the right, theirs on the
               left — exactly the path the seeds travel. */}
-          <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5">
+          <div ref={boardRef} className="relative max-w-sm mx-auto mancala-board rounded-3xl p-2.5">
+            <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
             <div className="flex items-stretch gap-1.5">
               <div
+                data-slot={opponentStoreOf(myPlayer)}
                 aria-label={`${partner.display_name}'s store: ${game.board[opponentStoreOf(myPlayer)]} seeds`}
-                className="w-11 shrink-0 rounded-2xl bg-c4-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
+                className="w-11 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
                 <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight break-words">{partner.display_name}</span>
                 <span className="text-xl font-extrabold tabular-nums">{game.board[opponentStoreOf(myPlayer)]}</span>
               </div>
@@ -303,8 +394,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       key={pit}
                       type="button"
                       disabled
+                      data-slot={pit}
                       aria-label={`${partner.display_name}'s pit: ${game.board[pit]} seeds`}
-                      className="aspect-square rounded-full bg-c4-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
+                      className="aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
                       <Seeds count={game.board[pit]} />
                     </button>
                   ))}
@@ -315,17 +407,19 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       key={pit}
                       type="button"
                       disabled={!myTurn || game.board[pit] === 0}
+                      data-slot={pit}
                       onClick={() => { void move(pit) }}
                       aria-label={`Your pit: ${game.board[pit]} seeds. Tap to sow ${game.board[pit]}.`}
-                      className="aspect-square rounded-full bg-c4-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
+                      className="aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
                       <Seeds count={game.board[pit]} />
                     </button>
                   ))}
                 </div>
               </div>
               <div
+                data-slot={storeOf(myPlayer)}
                 aria-label={`Your store: ${game.board[storeOf(myPlayer)]} seeds`}
-                className="w-11 shrink-0 rounded-2xl bg-c4-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
+                className="w-11 shrink-0 rounded-2xl bg-mancala-hole shadow-inner flex flex-col items-center justify-center px-1 py-2 text-white">
                 <span className="text-[10px] font-semibold uppercase opacity-80 text-center leading-tight">You</span>
                 <span className="text-xl font-extrabold tabular-nums">{game.board[storeOf(myPlayer)]}</span>
               </div>

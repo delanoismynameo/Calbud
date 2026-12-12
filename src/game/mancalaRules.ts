@@ -106,3 +106,36 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
 export function mancalaScores(board: MancalaBoard): [number, number] {
   return [board[storeOf(0)], board[storeOf(1)]]
 }
+
+export interface SowPath {
+  // The slots the seeds land in, in sowing order (the opponent's store is
+  // skipped), one entry per seed. The screen uses it to fly each seed from
+  // the tapped pit to its slot, one after another.
+  slots: number[]
+  // The board right after sowing, before any end-of-game sweep.
+  afterSow: MancalaBoard
+}
+
+// Where the seeds of `pit` travel. Same sowing walk as applyMancalaMove, but
+// it stops before the sweep so the animation can show the landing spots and
+// the leftover seeds separately. Returns null for the same inputs the move
+// rejects (empty pit, other side, a store).
+export function mancalaSowPath(board: MancalaBoard, pit: number, player: Player): SowPath | null {
+  if (!pitsOf(player).includes(pit)) return null
+  const seeds = board[pit]
+  if (seeds <= 0) return null
+
+  const afterSow = [...board]
+  afterSow[pit] = 0
+  const slots: number[] = []
+  let cursor = pit
+  let remaining = seeds
+  while (remaining > 0) {
+    cursor = (cursor + 1) % MANCALA_SLOTS
+    if (cursor === opponentStoreOf(player)) continue
+    afterSow[cursor] += 1
+    slots.push(cursor)
+    remaining -= 1
+  }
+  return { slots, afterSow }
+}

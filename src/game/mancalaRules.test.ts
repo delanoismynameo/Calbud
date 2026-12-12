@@ -3,6 +3,7 @@ import {
   applyMancalaMove,
   emptyMancalaBoard,
   mancalaScores,
+  mancalaSowPath,
   opponentStoreOf,
   other,
   pitsOf,
@@ -125,5 +126,42 @@ describe('applyMancalaMove', () => {
     board[6] = 12
     board[13] = 7
     expect(mancalaScores(board)).toEqual([12, 7])
+  })
+})
+
+describe('mancalaSowPath', () => {
+  it('lists the landing slots in sowing order', () => {
+    const board = emptyMancalaBoard()
+    const path = mancalaSowPath(board, 1, 0)!
+    // 4 seeds from pit 1 land in pits 2, 3, 4, 5.
+    expect(path.slots).toEqual([2, 3, 4, 5])
+    expect(path.afterSow[1]).toBe(0)
+    expect(path.afterSow[2]).toBe(5)
+    expect(path.afterSow[5]).toBe(5)
+  })
+
+  it('walks through the own store and skips the opponent store', () => {
+    const board = emptyMancalaBoard()
+    board[5] = 15 // a full lap and one: pit 13 must not appear
+    const path = mancalaSowPath(board, 5, 0)!
+    expect(path.slots).toEqual([6, 7, 8, 9, 10, 11, 12, 0, 1, 2, 3, 4, 5, 6, 7])
+    expect(path.slots).not.toContain(13)
+  })
+
+  it('agrees with applyMancalaMove on the sown board', () => {
+    const board = emptyMancalaBoard()
+    board[5] = 9
+    const path = mancalaSowPath(board, 5, 0)!
+    const out = applyMancalaMove(board, 5, 0)!
+    // No sweep happened here, so the sown board matches the outcome exactly.
+    expect(path.afterSow).toEqual(out.board)
+  })
+
+  it('rejects the same inputs as the move', () => {
+    const board = emptyMancalaBoard()
+    expect(mancalaSowPath(board, 8, 0)).toBeNull() // not player one's pit
+    expect(mancalaSowPath(board, 6, 0)).toBeNull() // a store is not playable
+    board[3] = 0
+    expect(mancalaSowPath(board, 3, 0)).toBeNull() // empty pit
   })
 })

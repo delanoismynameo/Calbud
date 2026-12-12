@@ -13,6 +13,9 @@
   --c-water: #0284c7;
   --c-c4-hole: #14232e;
   --c-c4-board-a: #274156; --c-c4-board-b: #1c3040; --c-c4-gold: #d97706;
+  /* Mancala is a wooden board game: warm oak in the light theme, walnut at
+     night, with dark carved hollows for the pits and stores. */
+  --c-mancala-board-a: #b08154; --c-mancala-board-b: #8f6238; --c-mancala-hole: #4a2e18;
   --card-shadow: 0 2px 8px rgba(61, 44, 44, 0.05);
 }
 :root.dark {
@@ -28,6 +31,7 @@
   --c-water: #38bdf8;
   --c-c4-hole: #0f1c24;
   --c-c4-board-a: #274156; --c-c4-board-b: #1c3040; --c-c4-gold: #fbbf24;
+  --c-mancala-board-a: #55402a; --c-mancala-board-b: #40301f; --c-mancala-hole: #221609;
   --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
@@ -62,6 +66,9 @@
   --color-c4-board-a: var(--c-c4-board-a);
   --color-c4-board-b: var(--c-c4-board-b);
   --color-c4-gold: var(--c-c4-gold);
+  --color-mancala-board-a: var(--c-mancala-board-a);
+  --color-mancala-board-b: var(--c-mancala-board-b);
+  --color-mancala-hole: var(--c-mancala-hole);
   --shadow-card: var(--card-shadow);
 }
 
@@ -110,6 +117,13 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .c4-turn-pulse { animation: none; }
+}
+
+/* Mancala board: a warm wooden slab with a lit top edge, matching the app's
+   cream-and-brown palette instead of Connect Four's navy plastic. */
+.mancala-board {
+  background: linear-gradient(180deg, var(--c-mancala-board-a), var(--c-mancala-board-b));
+  box-shadow: 0 8px 22px rgba(74, 46, 24, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.18);
 }
 
 /* Mancala seeds: glossy gold marbles in the pits, gold from the same token
