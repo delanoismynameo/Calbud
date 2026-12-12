@@ -52,6 +52,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // Seconds left on both clocks, or null when the game has no timer.
   const remaining = game?.timer ? timerRemaining(game.timer, game.turn, game.status, nowMs) : null
 
+  // The clock can only be chosen at the start of a match: before the first
+  // disc lands. Changing it mid-game would reset both clocks.
+  const boardEmpty = game ? game.cells.every((cell) => cell === null) : true
+
   // Disc colors: a color picked in the game wins; otherwise the two people's
   // Calbud colors, or red/blue when those are too similar to tell apart.
   const [calbudA, calbudB] = defaultGameColors(me.color, partner.color)
@@ -180,7 +184,8 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   }
 
   const setTimer = async (minutes: number | null) => {
-    if (!game || busy) return
+    // Only at the start of a match: changing the clock mid-game resets it.
+    if (!game || busy || !boardEmpty) return
     const timer: GameTimer | null = minutes === null
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
@@ -398,7 +403,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     <button
                       key={String(minutes)}
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !boardEmpty}
                       aria-pressed={picked}
                       onClick={() => { void setTimer(minutes) }}
                       className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-c4-board-a text-white border-c4-board-a' : 'bg-card text-ink border-line'}`}>
@@ -407,7 +412,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   )
                 })}
               </div>
-              <p className="text-xs text-muted">Each player's clock only runs on their turn. Run out of time and you lose.</p>
+              <p className="text-xs text-muted">
+                {boardEmpty
+                  ? "Each player's clock only runs on their turn. Run out of time and you lose."
+                  : "The clock is locked once the game starts. It can only be set before the first move."}
+              </p>
             </div>
           )}
         </>
