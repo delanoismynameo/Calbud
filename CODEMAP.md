@@ -109,6 +109,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 
 ### src/game/
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `GameChip.tsx`: GameChip. _A small header chip button on the mini game screens: Colors, Timer, Alerts and the mode toggle ("vs Computer" / "With partner") all look…_
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
 - `Mancala.tsx`: Mancala (default). _Mancala (Kalah) against the other person in your household, sharing one row in Supabase like Connect Four, with the same turn cues: vibrate…_
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
@@ -116,6 +117,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime. _The "your turn" chime for Connect Four, plus this device's opt-in. Browsers block audio until the page sees a user gesture, so the game…_
 - `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
 - `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: Connect4Game. _One shared game row per household: both players read and update the same row._
+- `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
 - `gameOutcome.ts` (tested): gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
 - `gameWins.ts` (tested): combinedWins; types: GameWins. _The mini games hub: every game keeps its own win tallies on its shared row (wins_one for player_one, wins_two for the other). This helper…_
 - `localGame.ts` (tested): isRecord, loadLocalGame, saveLocalGame; types: LocalStorageLike. _Storage for the "vs computer" games. Those games live on this device only: they never touch the shared Supabase rows, so they can run while…_
@@ -123,8 +125,11 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `mancalaComputer.ts` (tested): computerPit. _The computer opponent for Mancala (Kalah), under the same rules the app plays: no captures, and a last seed landing in your own store buys…_
 - `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. The board is 14 slots: indices 0-5 are player one's pits, index 6…_
 - `remoteSow.ts` (tested): emptyTracker, moveMatchesBase, ingest, replayLanded; types: QueuedMove, QueuedReplay, ReplayTracker, ReplayStep. _The waiting screen's bookkeeping for replaying the opponent's sow animation (the remote-sow feature), kept apart from the screen so it can…_
+- `turnAlerts.tsx`: useTurnAlerts, AlertsPanel. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
+- `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
+- `useTurnCue.ts`: useTurnCue. _Cue when the turn passes to THIS phone: vibrate (Android only — WebKit never shipped the Vibration API), pulse the status pill (every…_
 
 ### src/household/
 - `CopyCode.tsx`: CopyCode (default). _Invite code in monospace with a Copy button; used in setup and on the Us page._

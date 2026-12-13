@@ -1,19 +1,20 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { queryClient } from '../lib/queryClient'
-import { supabase } from '../lib/supabase'
-import { getPushStatus, subscribeToPush } from '../lib/notifications'
 import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
 import { computerPit } from './mancalaComputer'
-import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
 import { notifyTurnPush } from './connect4Api'
 import { useMancalaGame } from './useMancalaGame'
-import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
+import { unlockAudio } from './c4Sound'
 import { gameOutcome } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
+import { useGameMode, type GameMode } from './gameMode'
+import { useGameSave } from './useGameSave'
+import { useTurnAlerts, AlertsPanel } from './turnAlerts'
+import { useTurnCue } from './useTurnCue'
+import { GameChip } from './GameChip'
 import GameResult from './GameResult'
 
 // Mancala (Kalah) against the other person in your household, sharing one row
@@ -21,12 +22,8 @@ import GameResult from './GameResult'
 // pulse the status pill, chime if the sound opt-in is on, and a web push when
 // the app is closed (same connect4_push opt-in and edge function).
 
-// The two ways to play: with the household partner on the shared Supabase
-// row, or against the computer on this device only. The computer game never
-// touches the shared row, so it can run while a household game is active and
-// its wins never count toward the tallies.
-type Mode = 'partner' | 'computer'
-
+// The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
+// game remembers it under its own key.
 const MODE_KEY = 'calbud-mancala-mode'
 const localKey = (householdId: string) => `calbud-mancala-local-${householdId}`
 
@@ -50,8 +47,6 @@ interface MancalaView {
   wins_one: number
   wins_two: number
 }
-
-const isMode = (value: unknown): value is Mode => value === 'partner' || value === 'computer'
 
 const isBoard = (value: unknown): value is MancalaBoard =>
   Array.isArray(value) &&
@@ -142,22 +137,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // new one only appears once the last seed has landed.
   const [heldGame, setHeldGame] = useState<MancalaGame | null>(null)
   const game = heldGame ?? sharedGame
-  const [busy, setBusy] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const { busy, setBusy, saveError, persist } = useGameSave(['mancala', householdId], saveMancalaGame)
   const [showAlerts, setShowAlerts] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
-  const [mode, setMode] = useState<Mode>(() => loadLocalGame(MODE_KEY, isMode) ?? 'partner')
+  const [mode, switchMode] = useGameMode(MODE_KEY)
   // The computer game lives on this device only, in localStorage.
   const [local, setLocal] = useState<LocalMancala | null>(() => loadLocalGame(localKey(householdId), isLocalMancala))
-  // Drives the one-shot pulse on the status pill when the turn passes to you.
-  const [pulsing, setPulsing] = useState(false)
-  // The device's turn-chime opt-in, read from localStorage on mount.
-  const [soundOn, setSoundOn] = useState(() => isC4SoundEnabled())
-  // Push notifications: the opt-in flag lives on the profile (shared with
-  // Connect Four); these two track an in-flight write and explain a failure.
-  const [pushBusy, setPushBusy] = useState(false)
-  const [pushNote, setPushNote] = useState<string | null>(null)
-  const pushEnabled = !!me.connect4_push
+  // Turn alerts: the chime opt-in and the push opt-in, shared with Connect Four.
+  const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
 
   const myPlayer: Player = mode === 'computer' ? 0 : game ? (game.player_one === me.id ? 0 : 1) : 0
   // What the board shows: the shared household game, or this device's game
@@ -336,39 +323,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // the first load — only when the turn actually changes hands. While the
   // opponent's move animation is flying the cue waits, so the pulse lands
   // when the board swaps in rather than before the seeds have moved.
-  const prevTurn = useRef<Player | null>(null)
-  useEffect(() => {
-    if (replayRunning.current) return
-    const turn = view?.turn ?? null
-    if (view && view.status === 'playing' && view.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
-      navigator.vibrate?.(80)
-      setPulsing(true)
-      if (isC4SoundEnabled()) playTurnChime()
-    }
-    prevTurn.current = turn
-  }, [view, myPlayer])
-
-  // Show the new state right away; realtime keeps the other phone in step.
-  const showGame = (next: MancalaGame) => {
-    queryClient.setQueryData(['mancala', householdId], next)
-  }
-
-  // Saves the shared row. The return value says whether the save landed, so
-  // callers that depend on it (the turn nudge) can react only on success.
-  const persist = async (next: MancalaGame, failMessage: string): Promise<boolean> => {
-    setBusy(true)
-    setSaveError(null)
-    try {
-      await saveMancalaGame(next)
-      showGame(next)
-      return true
-    } catch {
-      setSaveError(failMessage)
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
+  const isReplayRunning = useCallback(() => replayRunning.current, [])
+  const [pulsing, clearPulse] = useTurnCue(view?.turn ?? null, myPlayer, view?.status === 'playing', isReplayRunning)
 
   // This device's game against the computer: apply one move and remember it,
   // so it survives a reload. Nothing here touches the shared row.
@@ -404,11 +360,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     saveLocalGame(localKey(householdId), next)
   }
 
-  const switchMode = (next: Mode) => {
-    setMode(next)
-    // The Alerts panel belongs to the partner game.
+  // Switching mode closes the Alerts panel: it belongs to the partner game.
+  const changeMode = (next: GameMode) => {
+    switchMode(next)
     setShowAlerts(false)
-    saveLocalGame(MODE_KEY, next)
   }
 
   // The computer's turn: think for a moment, sow with the same marble-by-
@@ -533,47 +488,6 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     if (saved) void notifyTurnPush(householdId, session?.access_token, 'mancala')
   }
 
-  const toggleSound = () => {
-    const next = !soundOn
-    setSoundOn(next)
-    setC4SoundEnabled(next)
-  }
-
-  // Turn push notifications on or off. Same opt-in flag and edge function as
-  // Connect Four (the game parameter picks the table and the title): opting
-  // in first subscribes the device (which may ask for permission); turning it
-  // off keeps the subscription, which meal reminders still use.
-  const togglePush = async () => {
-    if (pushBusy) return
-    const target = !pushEnabled
-    setPushBusy(true)
-    setPushNote(null)
-    try {
-      if (target) {
-        const endpoint = await subscribeToPush(me.id).catch(() => null)
-        if (!endpoint) {
-          const status = await getPushStatus().catch(() => 'unsupported' as const)
-          setPushNote(
-            status === 'denied'
-              ? 'Notifications are blocked. Allow them in your browser settings.'
-              : "This device can't send notifications. On iPhone, add the app to your Home Screen (iOS 16.4 or newer).",
-          )
-          return
-        }
-      }
-      const { error } = await supabase
-        .from('profiles')
-        .update({ connect4_push: target })
-        .eq('id', me.id)
-      if (error) throw error
-      await queryClient.invalidateQueries({ queryKey: ['household-data'] })
-    } catch {
-      setPushNote('Could not save the notification setting. Try again.')
-    } finally {
-      setPushBusy(false)
-    }
-  }
-
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
   )
@@ -592,20 +506,12 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       <div className="flex items-center gap-2">
         {backButton}
         {mode === 'partner' && game && (
-          <button
-            type="button"
-            onClick={() => { setShowAlerts(!showAlerts) }}
-            aria-expanded={showAlerts}
-            className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-            Alerts
-          </button>
+          <GameChip label="Alerts" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
         )}
-        <button
-          type="button"
-          onClick={() => { switchMode(mode === 'partner' ? 'computer' : 'partner') }}
-          className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-          {mode === 'partner' ? 'vs Computer' : 'With partner'}
-        </button>
+        <GameChip
+          label={mode === 'partner' ? 'vs Computer' : 'With partner'}
+          onClick={() => { changeMode(mode === 'partner' ? 'computer' : 'partner') }}
+        />
         <h1 className="ml-auto text-2xl font-extrabold text-ink">Mancala</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
@@ -648,7 +554,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                   {idx === 1 && (
                     <span
                       className={`inline-flex items-center bg-game-accent text-white font-bold text-xs rounded-full px-3 py-1.5 ${pulsing ? 'c4-turn-pulse' : ''}`}
-                      onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
+                      onAnimationEnd={(event) => { if (event.target === event.currentTarget) clearPulse() }}
                     >
                       {statusText}
                     </span>
@@ -736,37 +642,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           </div>
 
           {showAlerts && (
-            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-3">
-              <p className="text-sm font-semibold text-ink">Turn alerts</p>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ink">Sound on your turn</p>
-                  <p className="text-xs text-muted">A soft chime. Off by default.</p>
-                </div>
-                <button
-                  type="button"
-                  aria-pressed={soundOn}
-                  onClick={toggleSound}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card ${soundOn ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
-                  {soundOn ? 'On' : 'Off'}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ink">Notifications when the app is closed</p>
-                  <p className="text-xs text-muted">On iPhone: iOS 16.4 or newer, with the app added to your Home Screen.</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  aria-pressed={pushEnabled}
-                  onClick={() => { void togglePush() }}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${pushEnabled ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
-                  {pushEnabled ? 'On' : 'Off'}
-                </button>
-              </div>
-              {pushNote && <p className="text-xs text-danger">{pushNote}</p>}
-            </div>
+            <AlertsPanel
+              soundOn={soundOn}
+              pushEnabled={pushEnabled}
+              pushBusy={pushBusy}
+              pushNote={pushNote}
+              onToggleSound={toggleSound}
+              onTogglePush={() => { void togglePush() }}
+            />
           )}
 
           {outcome && (

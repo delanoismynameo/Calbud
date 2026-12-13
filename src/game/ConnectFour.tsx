@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { queryClient } from '../lib/queryClient'
-import { supabase } from '../lib/supabase'
-import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, shouldBuzz, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
 import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
-import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
+import { unlockAudio } from './c4Sound'
 import { gameOutcome } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
+import { useGameMode, type GameMode } from './gameMode'
+import { useGameSave } from './useGameSave'
+import { useTurnAlerts, AlertsPanel } from './turnAlerts'
+import { useTurnCue } from './useTurnCue'
+import { GameChip } from './GameChip'
 import GameResult from './GameResult'
 
 // Connect Four against the other person in your household. Both phones share
@@ -24,12 +26,8 @@ type DiscStyle = CSSProperties & Record<'--drop-from', string>
 // Clock lengths offered for a timed game; null is "no clock".
 const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 
-// The two ways to play: with the household partner on the shared Supabase
-// row, or against the computer on this device only. The computer game never
-// touches the shared row, so it can run while a household game is active and
-// its wins never count toward the tallies.
-type Mode = 'partner' | 'computer'
-
+// The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
+// game remembers it under its own key.
 const MODE_KEY = 'calbud-c4-mode'
 const localKey = (householdId: string) => `calbud-c4-local-${householdId}`
 
@@ -58,8 +56,6 @@ interface C4View {
   timer: GameTimer | null
 }
 
-const isMode = (value: unknown): value is Mode => value === 'partner' || value === 'computer'
-
 const isCells = (value: unknown): value is Board =>
   Array.isArray(value) &&
   value.length === ROWS * COLS &&
@@ -87,24 +83,16 @@ interface Props {
 export default function ConnectFour({ householdId, me, partner, onBack }: Props) {
   const { session } = useAuth()
   const { game, loading, error } = useConnect4Game(householdId)
-  const [busy, setBusy] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const { busy, saveError, persist } = useGameSave(['connect4', householdId], saveConnect4Game)
   const [showColors, setShowColors] = useState(false)
   const [showTimer, setShowTimer] = useState(false)
   const [showAlerts, setShowAlerts] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
-  const [mode, setMode] = useState<Mode>(() => loadLocalGame(MODE_KEY, isMode) ?? 'partner')
+  const [mode, switchMode] = useGameMode(MODE_KEY)
   // The computer game lives on this device only, in localStorage.
   const [local, setLocal] = useState<LocalC4 | null>(() => loadLocalGame(localKey(householdId), isLocalC4))
-  // Drives the one-shot pulse on the status pill when the turn passes to you.
-  const [pulsing, setPulsing] = useState(false)
-  // The device's turn-chime opt-in, read from localStorage on mount.
-  const [soundOn, setSoundOn] = useState(() => isC4SoundEnabled())
-  // Push notifications: the opt-in flag lives on the profile; these two track
-  // an in-flight write and explain a failed opt-in.
-  const [pushBusy, setPushBusy] = useState(false)
-  const [pushNote, setPushNote] = useState<string | null>(null)
-  const pushEnabled = !!me.connect4_push
+  // Turn alerts: the chime opt-in and the push opt-in, shared with Mancala.
+  const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
   // Ticks once a second so the clocks count down between saves.
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -192,16 +180,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
-  const prevTurn = useRef<Player | null>(null)
-  useEffect(() => {
-    const turn = view?.turn ?? null
-    if (view && view.status === 'playing' && view.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
-      navigator.vibrate?.(80)
-      setPulsing(true)
-      if (isC4SoundEnabled()) playTurnChime()
-    }
-    prevTurn.current = turn
-  }, [view, myPlayer])
+  const [pulsing, clearPulse] = useTurnCue(view?.turn ?? null, myPlayer, view?.status === 'playing')
 
   // Keep the clocks ticking while a timed game is in progress.
   useEffect(() => {
@@ -209,28 +188,6 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => window.clearInterval(id)
   }, [view?.status, view?.timer])
-
-  // Show the new state right away; realtime keeps the other phone in step.
-  const showGame = (next: Connect4Game) => {
-    queryClient.setQueryData(['connect4', householdId], next)
-  }
-
-  // Saves the shared row. The return value says whether the save landed, so
-  // callers that depend on it (the turn nudge) can react only on success.
-  const persist = async (next: Connect4Game, failMessage: string): Promise<boolean> => {
-    setBusy(true)
-    setSaveError(null)
-    try {
-      await saveConnect4Game(next)
-      showGame(next)
-      return true
-    } catch {
-      setSaveError(failMessage)
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
 
   // The computer game lives on this device only: apply one move to it and
   // remember it, so it survives a reload. Nothing here touches the shared row.
@@ -268,13 +225,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     saveLocalGame(localKey(householdId), next)
   }
 
-  const switchMode = (next: Mode) => {
-    setMode(next)
-    // The Colors, Timer and Alerts panels belong to the partner game.
+  // Switching mode closes the panels: they belong to the partner game.
+  const changeMode = (next: GameMode) => {
+    switchMode(next)
     setShowColors(false)
     setShowTimer(false)
     setShowAlerts(false)
-    saveLocalGame(MODE_KEY, next)
   }
 
   // The computer's turn: think for a moment, then drop. This game never
@@ -388,47 +344,6 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     if (saved) void notifyTurnPush(householdId, session?.access_token)
   }
 
-  const toggleSound = () => {
-    const next = !soundOn
-    setSoundOn(next)
-    setC4SoundEnabled(next)
-  }
-
-  // Turn push notifications on or off. Opting in first subscribes the device
-  // (which may ask for permission); the flag on the profile is what the edge
-  // function checks before sending a "your turn" notification. Turning it off
-  // keeps the subscription, which meal reminders still use.
-  const togglePush = async () => {
-    if (pushBusy) return
-    const target = !pushEnabled
-    setPushBusy(true)
-    setPushNote(null)
-    try {
-      if (target) {
-        const endpoint = await subscribeToPush(me.id).catch(() => null)
-        if (!endpoint) {
-          const status = await getPushStatus().catch(() => 'unsupported' as const)
-          setPushNote(
-            status === 'denied'
-              ? 'Notifications are blocked. Allow them in your browser settings.'
-              : "This device can't send notifications. On iPhone, add the app to your Home Screen (iOS 16.4 or newer).",
-          )
-          return
-        }
-      }
-      const { error } = await supabase
-        .from('profiles')
-        .update({ connect4_push: target })
-        .eq('id', me.id)
-      if (error) throw error
-      await queryClient.invalidateQueries({ queryKey: ['household-data'] })
-    } catch {
-      setPushNote('Could not save the notification setting. Try again.')
-    } finally {
-      setPushBusy(false)
-    }
-  }
-
   const setTimer = async (minutes: number | null) => {
     // Only at the start of a match: changing the clock mid-game resets it.
     if (!game || busy || !boardEmpty) return
@@ -487,35 +402,15 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         <div className="flex items-center justify-end gap-1.5">
           {mode === 'partner' && game && (
             <>
-              <button
-                type="button"
-                onClick={() => { setShowColors(!showColors) }}
-                aria-expanded={showColors}
-                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-                Colors
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowTimer(!showTimer) }}
-                aria-expanded={showTimer}
-                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-                Timer
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowAlerts(!showAlerts) }}
-                aria-expanded={showAlerts}
-                className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-                Alerts
-              </button>
+              <GameChip label="Colors" expanded={showColors} onClick={() => { setShowColors(!showColors) }} />
+              <GameChip label="Timer" expanded={showTimer} onClick={() => { setShowTimer(!showTimer) }} />
+              <GameChip label="Alerts" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
             </>
           )}
-          <button
-            type="button"
-            onClick={() => { switchMode(mode === 'partner' ? 'computer' : 'partner') }}
-            className="px-3 py-1.5 bg-card border border-line rounded-xl text-sm font-bold text-ink shadow-card">
-            {mode === 'partner' ? 'vs Computer' : 'With partner'}
-          </button>
+          <GameChip
+            label={mode === 'partner' ? 'vs Computer' : 'With partner'}
+            onClick={() => { changeMode(mode === 'partner' ? 'computer' : 'partner') }}
+          />
         </div>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
@@ -586,7 +481,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           <div className="text-center">
             <span
               className={`inline-flex items-center gap-2 bg-game-accent text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
-              onAnimationEnd={(event) => { if (event.target === event.currentTarget) setPulsing(false) }}
+              onAnimationEnd={(event) => { if (event.target === event.currentTarget) clearPulse() }}
             >
               {view.status === 'playing' && (
                 <span
@@ -703,37 +598,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           )}
 
           {showAlerts && (
-            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-3">
-              <p className="text-sm font-semibold text-ink">Turn alerts</p>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ink">Sound on your turn</p>
-                  <p className="text-xs text-muted">A soft chime. Off by default.</p>
-                </div>
-                <button
-                  type="button"
-                  aria-pressed={soundOn}
-                  onClick={toggleSound}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card ${soundOn ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
-                  {soundOn ? 'On' : 'Off'}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ink">Notifications when the app is closed</p>
-                  <p className="text-xs text-muted">On iPhone: iOS 16.4 or newer, with the app added to your Home Screen.</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  aria-pressed={pushEnabled}
-                  onClick={() => { void togglePush() }}
-                  className={`shrink-0 px-4 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${pushEnabled ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
-                  {pushEnabled ? 'On' : 'Off'}
-                </button>
-              </div>
-              {pushNote && <p className="text-xs text-danger">{pushNote}</p>}
-            </div>
+            <AlertsPanel
+              soundOn={soundOn}
+              pushEnabled={pushEnabled}
+              pushBusy={pushBusy}
+              pushNote={pushNote}
+              onToggleSound={toggleSound}
+              onTogglePush={() => { void togglePush() }}
+            />
           )}
 
           {outcome && (
