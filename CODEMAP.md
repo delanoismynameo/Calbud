@@ -122,6 +122,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row, realtime keeps the phones in…_
 - `mancalaComputer.ts` (tested): computerPit. _The computer opponent for Mancala (Kalah), under the same rules the app plays: no captures, and a last seed landing in your own store buys…_
 - `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. The board is 14 slots: indices 0-5 are player one's pits, index 6…_
+- `remoteSow.ts` (tested): emptyTracker, moveMatchesBase, ingest, replayLanded; types: QueuedMove, QueuedReplay, ReplayTracker, ReplayStep. _The waiting screen's bookkeeping for replaying the opponent's sow animation (the remote-sow feature), kept apart from the screen so it can…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
 

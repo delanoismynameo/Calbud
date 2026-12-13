@@ -4,10 +4,11 @@ import type { Profile } from '../lib/types'
 import { queryClient } from '../lib/queryClient'
 import { supabase } from '../lib/supabase'
 import { getPushStatus, subscribeToPush } from '../lib/notifications'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, needsRemoteSowAnimation, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
 import { computerPit } from './mancalaComputer'
 import { shouldBuzz } from './connect4'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
+import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
 import { notifyTurnPush } from './connect4Api'
 import { useMancalaGame } from './useMancalaGame'
 import { isC4SoundEnabled, setC4SoundEnabled, playTurnChime, unlockAudio } from './c4Sound'
@@ -254,14 +255,32 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // Replay the opponent's move on this phone. The mover records it on the
   // shared row (last_move); when an update carries a NEW opponent move, this
   // holds the pre-move board (heldGame) while the seeds fly the same sow path
-  // they flew on the mover's screen, then swaps in the new board. A move that
-  // arrives mid-animation is simply shown once the current one lands (rare:
-  // the opponent would have to move again within a couple of seconds, which
-  // only happens on an extra turn from their own store).
-  const seenAt = useRef<string | null>(null)
-  const animating = useRef(false)
-  // The last shared row this device received, i.e. the board on screen.
-  const lastSharedRef = useRef<MancalaGame | null>(null)
+  // they flew on the mover's screen, then swaps in the new board. The replay
+  // bookkeeping lives in remoteSow.ts (tested): it verifies the held board is
+  // really the one the move was sown on, and queues a move that arrives
+  // mid-replay (an extra turn from the opponent's store) so it animates once
+  // the current one lands instead of snapping the board.
+  const trackerRef = useRef<ReplayTracker>(emptyTracker())
+  const replayRunning = useRef(false)
+
+  // Fly one replayed move, then land it: catch up to the board it produced
+  // and replay a queued extra turn when remoteSow hands one back.
+  const startReplay = (replay: QueuedReplay) => {
+    replayRunning.current = true
+    setBusy(true)
+    setHeldGame(replay.base)
+    void animateMove(replay.base.board, replay.pit, replay.player).finally(() => {
+      replayRunning.current = false
+      const landed = replayLanded(trackerRef.current, replay.game)
+      trackerRef.current = landed.tracker
+      if (landed.next && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        startReplay(landed.next)
+        return
+      }
+      setBusy(false)
+      setHeldGame(null)
+    })
+  }
 
   useEffect(() => {
     const g = sharedGame
@@ -269,48 +288,24 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // The household game keeps running in the background while this device
       // plays the computer: stay current with its row, but show no animation
       // and hold no board on this screen.
-      if (g) {
-        seenAt.current = g.updated_at
-        lastSharedRef.current = g
-      }
+      trackerRef.current = g ? { seenAt: g.updated_at, caughtUp: g, queued: null } : emptyTracker()
       setHeldGame(null)
       return
     }
     if (!g) {
-      seenAt.current = null
-      lastSharedRef.current = null
+      trackerRef.current = emptyTracker()
       setHeldGame(null)
       return
     }
-    // ?? null: a database without the last_move column (migration not
-    // applied) sends the field as undefined, which crashed the sow check.
-    const lm = g.last_move ?? null
-    const pending = needsRemoteSowAnimation(lm, myPlayer, seenAt.current, g.updated_at, g.status)
-    seenAt.current = g.updated_at
-    if (!pending) {
-      lastSharedRef.current = g
+    const canAnimate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const { tracker, step } = ingest(trackerRef.current, g, myPlayer, replayRunning.current, canAnimate)
+    trackerRef.current = tracker
+    if (step.kind === 'show') {
       setHeldGame(null)
       return
     }
-    if (animating.current) {
-      // Another move arrived mid-animation: show it once the current one lands.
-      lastSharedRef.current = g
-      return
-    }
-    const prev = lastSharedRef.current
-    if (!prev || lm === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      lastSharedRef.current = g
-      setHeldGame(null)
-      return
-    }
-    animating.current = true
-    setBusy(true)
-    setHeldGame(prev)
-    void animateMove(prev.board, lm.pit, lm.player).finally(() => {
-      animating.current = false
-      setBusy(false)
-      setHeldGame(null)
-    })
+    if (step.kind === 'queued') return
+    startReplay(step)
   }, [sharedGame, myPlayer, mode])
 
   const statusText = !view
@@ -343,7 +338,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // when the board swaps in rather than before the seeds have moved.
   const prevTurn = useRef<Player | null>(null)
   useEffect(() => {
-    if (animating.current) return
+    if (replayRunning.current) return
     const turn = view?.turn ?? null
     if (view && view.status === 'playing' && view.turn === myPlayer && shouldBuzz(prevTurn.current, turn)) {
       navigator.vibrate?.(80)
