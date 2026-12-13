@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { applyMancalaMove, type LastMove, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, type LastMove, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
 import type { MancalaGame } from './mancalaApi'
-import { emptyTracker, ingest, replayLanded, type ReplayTracker } from './remoteSow'
+import { emptyTracker, ingest, moveMatchesBase, replayLanded, type ReplayTracker } from './remoteSow'
 
 // A waiting screen (player 0, Alice) watching Bob (player 1) play. The board
 // below is the one staged in the repro: Bob sows pit 12 into his own store
@@ -123,5 +123,22 @@ describe('remote sow replay', () => {
     const { tracker: next, step } = ingest(tracker, row1, 0, false, false)
     expect(step.kind).toBe('show')
     expect(next.caughtUp).toBe(row1)
+  })
+})
+
+describe('zigzag rows', () => {
+  test('moveMatchesBase replays a zigzag move on the zigzag layout', () => {
+    const start = emptyMancalaBoard('zigzag')
+    const base = { ...row(start, null, 't0', 0, 'playing', null), board_size: 'zigzag' as const }
+    const out = applyMancalaMove(start, 2, 0, 'zigzag')!
+    const game = {
+      ...row(out.board, { pit: 2, player: 0 }, 't1', out.nextTurn, out.status, out.winner),
+      board_size: 'zigzag' as const,
+    }
+    expect(moveMatchesBase(base, game)).toBe(true)
+    // The same two rows read as a classic board sow differently (pit 2's
+    // seeds run along the classic row instead of through the store), so the
+    // match fails and the screen shows the row without animating on it.
+    expect(moveMatchesBase({ ...base, board_size: null }, { ...game, board_size: null })).toBe(false)
   })
 })

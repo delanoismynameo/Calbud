@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaConfig, mancalaScores, mancalaSowPath, other, pitsOf, sizeOfBoard, sideEmpty, storeOf, opponentStoreOf, SUPER_MANCALA_SLOTS, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaConfig, mancalaScores, mancalaSowPath, other, pitsOf, sizeOfBoard, sizeOfGameRow, sideEmpty, storeOf, opponentStoreOf, SUPER_MANCALA_SLOTS, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
 import { BoardSizePicker } from './BoardSizePicker'
-import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
+import { isBoardSize, isZigzagSize, loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { computerPit } from './mancalaComputer'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
@@ -39,9 +39,15 @@ const localKey = (householdId: string) => `calbud-mancala-local-${householdId}`
 // Connect Four).
 const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 
+// Every board size Mancala offers, including the two zigzag boards.
+const MANCALA_SIZES: BoardSize[] = ['standard', 'super', 'zigzag', 'zigzagSuper']
+
 // This device's game against the computer, kept in localStorage.
 interface LocalMancala {
   board: MancalaBoard
+  // The board layout; absent on saves from before the zigzag boards, which
+  // read the classic layout from the board's own length.
+  size?: BoardSize
   turn: Player
   status: MancalaStatus
   winner: Player | null
@@ -55,6 +61,7 @@ interface LocalMancala {
 // What the board draws: the shared household game, or the local computer game.
 interface MancalaView {
   board: MancalaBoard
+  size: BoardSize
   turn: Player
   status: MancalaStatus
   winner: Player | null
@@ -74,6 +81,7 @@ const isBoard = (value: unknown): value is MancalaBoard =>
 const isLocalMancala = (value: unknown): value is LocalMancala =>
   isRecord(value) &&
   isBoard(value.board) &&
+  (value.size === undefined || isBoardSize(value.size)) &&
   (value.turn === 0 || value.turn === 1) &&
   (value.status === 'playing' || value.status === 'finished' || value.status === 'timeout') &&
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
@@ -189,6 +197,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const view: MancalaView | null = mode === 'computer'
     ? local && {
         board: local.board,
+        size: local.size ?? sizeOfBoard(local.board),
         turn: local.turn,
         status: local.status,
         winner: local.winner,
@@ -197,7 +206,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         last_move: local.lastMove ?? null,
         timer: null,
       }
-    : game && { ...game, last_move: game.last_move ?? null }
+    : game && { ...game, size: sizeOfGameRow(game.board, game.board_size), last_move: game.last_move ?? null }
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
@@ -259,8 +268,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // are sown by hand: one marble at a time, each hopping from the previous
   // slot to the next and landing before the next one leaves. When the move
   // empties the mover's side, the leftover seeds are gathered into the store.
-  const animateMove = async (board: MancalaBoard, pit: number, player: Player): Promise<void> => {
-    const path = mancalaSowPath(board, pit, player)
+  const animateMove = async (board: MancalaBoard, pit: number, player: Player, size: BoardSize): Promise<void> => {
+    const path = mancalaSowPath(board, pit, player, size)
     const origin = slotCenter(pit)
     if (!path || !origin || !boardRef.current) return
     let from = origin
@@ -272,16 +281,16 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // A tick per landing marble, and a bounce on the store's score number
       // whenever one of the marbles lands in the mover's store.
       if (isC4SoundEnabled()) playSeedTick()
-      if (slot === storeOf(board, player)) pulseScore(player)
+      if (slot === storeOf(board, player, size)) pulseScore(player)
       from = to
     }
-    if (sideEmpty(path.afterSow, player)) {
+    if (sideEmpty(path.afterSow, player, size)) {
       // The sweep: the leftover seeds are gathered into the store together.
-      const store = slotCenter(storeOf(board, player))
+      const store = slotCenter(storeOf(board, player, size))
       if (store) {
         const flights: Promise<void>[] = []
         let extra = 0
-        for (const i of pitsOf(board, player)) {
+        for (const i of pitsOf(board, player, size)) {
           for (let n = 0; n < path.afterSow[i]; n += 1) {
             const src = slotCenter(i)
             if (src) flights.push(flySeed(src, store, extra * 30))
@@ -311,7 +320,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     replayRunning.current = true
     setBusy(true)
     setHeldGame(replay.base)
-    void animateMove(replay.base.board, replay.pit, replay.player).finally(() => {
+    void animateMove(replay.base.board, replay.pit, replay.player, sizeOfGameRow(replay.base.board, replay.base.board_size)).finally(() => {
       replayRunning.current = false
       const landed = replayLanded(trackerRef.current, replay.game)
       trackerRef.current = landed.tracker
@@ -377,18 +386,24 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // The clock and the board size can only be chosen at the start of a match:
   // before the first seed is sown. Changing either mid-game would reset it.
   const boardPristine = view
-    ? view.board.every((n, i) => n === (i === storeOf(view.board, 0) || i === storeOf(view.board, 1) ? 0 : mancalaConfig(view.board).seeds))
+    ? view.board.every((n, i) => n === (i === storeOf(view.board, 0, view.size) || i === storeOf(view.board, 1, view.size) ? 0 : mancalaConfig(view.board, view.size).seeds))
     : true
   // The board's layout (pits a side, seeds per pit) and whether it is the
-  // super board: both read from the board's own length. The empty fallback
-  // never renders: the board only shows when a game exists.
-  const boardConfig = mancalaConfig(view?.board ?? [])
+  // super board or one of the zigzag boards. The empty fallback never
+  // renders: the board only shows when a game exists.
+  const boardConfig = mancalaConfig(view?.board ?? [], view?.size)
+  const isZigzag = view ? isZigzagSize(view.size) : false
   const isSuperBoard = (view?.board.length ?? 0) === SUPER_MANCALA_SLOTS
 
   // The score columns beside the board show both stores' totals.
-  const scores: [number, number] = view ? mancalaScores(view.board) : [0, 0]
+  const scores: [number, number] = view ? mancalaScores(view.board, view.size) : [0, 0]
   const myScore = myPlayer === 0 ? scores[0] : scores[1]
   const theirScore = myPlayer === 0 ? scores[1] : scores[0]
+
+  // The zigzag board's four sections of pits: this many pits a section, and
+  // the slots this player owns (sections 1 and 3, or 2 and 4).
+  const zigzagPerSection = isZigzag ? boardConfig.pits / 2 : 0
+  const myPits = view ? pitsOf(view.board, myPlayer, view.size) : []
 
   // The shared end-of-game screen: shows whenever the game is over, with the
   // series tally on the card, like Connect Four (the store totals stay
@@ -431,6 +446,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const startLocalGame = () => {
     const next: LocalMancala = {
       board: emptyMancalaBoard(boardSizePref),
+      size: boardSizePref,
       turn: 0,
       status: 'playing',
       winner: null,
@@ -531,14 +547,15 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
   const runComputerMove = async () => {
     if (!local) return
-    const pit = computerPit(local.board, 1, difficulty)
+    const size = local.size ?? sizeOfBoard(local.board)
+    const pit = computerPit(local.board, 1, difficulty, size)
     if (pit === null) return
     setBusy(true)
     try {
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        await animateMove(local.board, pit, 1)
+        await animateMove(local.board, pit, 1, size)
       }
-      const outcome = applyMancalaMove(local.board, pit, 1)
+      const outcome = applyMancalaMove(local.board, pit, 1, size)
       if (outcome) setLocalOutcome(outcome, pit, 1)
     } finally {
       setBusy(false)
@@ -550,6 +567,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       household_id: householdId,
       player_one: me.id,
       board: emptyMancalaBoard(boardSizePref),
+      // Zigzag boards share the classic slot counts, so the layout travels
+      // on the row. An upsert only touches the columns it sends, so a row
+      // that already carries the column gets it cleared when the new game
+      // is classic; rows without it (classic play before the migration)
+      // leave it out.
+      ...(isZigzagSize(boardSizePref)
+        ? { board_size: boardSizePref }
+        : game?.board_size != null ? { board_size: null } : {}),
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -567,14 +592,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     if (!view || !myTurn) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
-    const outcome = applyMancalaMove(view.board, pit, myPlayer)
+    const outcome = applyMancalaMove(view.board, pit, myPlayer, view.size)
     if (!outcome) return
     // Fly the seeds around the board first (unless the user prefers reduced
     // motion), then save the move once the last seed has landed.
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setBusy(true)
       try {
-        await animateMove(view.board, pit, myPlayer)
+        await animateMove(view.board, pit, myPlayer, view.size)
       } finally {
         setBusy(false)
       }
@@ -617,7 +642,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // The next game starts with the other side, so neither starts twice.
       const nextStarter = other(local.startedBy)
       const next: LocalMancala = {
-        board: emptyMancalaBoard(sizeOfBoard(local.board)),
+        board: emptyMancalaBoard(local.size ?? sizeOfBoard(local.board)),
+        size: local.size,
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -634,7 +660,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     const nextStarter = other(game.started_by)
     const next: MancalaGame = {
       ...game,
-      board: emptyMancalaBoard(sizeOfBoard(game.board)),
+      board: emptyMancalaBoard(sizeOfGameRow(game.board, game.board_size)),
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -702,12 +728,13 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             <p className="text-sm font-semibold text-ink">Board size</p>
             <BoardSizePicker
               value={boardSizePref}
+              sizes={MANCALA_SIZES}
               onPick={(size) => {
                 pickBoardSize(size)
                 // An untouched board switches over right away; a live game
                 // keeps its size until the next one starts.
                 if (local && local.lastMove === null) {
-                  const next: LocalMancala = { ...local, board: emptyMancalaBoard(size) }
+                  const next: LocalMancala = { ...local, board: emptyMancalaBoard(size), size }
                   setLocal(next)
                   saveLocalGame(localKey(householdId), next)
                 }
@@ -731,8 +758,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <p className="text-muted">A quick game against the computer. Wins here stay on this device and never count toward the household tallies.</p>
               <BoardSizePicker
                 value={boardSizePref}
+                sizes={MANCALA_SIZES}
                 onPick={pickBoardSize}
-                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6."
+                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6. Zigzag sows through four sections — you own the 1st and 3rd."
               />
               <button
                 type="button"
@@ -747,8 +775,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <p className="text-muted">Play Mancala with {partner.display_name}. Every move syncs to their phone right away.</p>
               <BoardSizePicker
                 value={boardSizePref}
+                sizes={MANCALA_SIZES}
                 onPick={pickBoardSize}
-                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6."
+                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6. Zigzag sows through four sections — you own the 1st and 3rd."
               />
               <button
                 type="button"
@@ -809,53 +838,111 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <p className="text-xs font-semibold text-muted truncate">{me.display_name}</p>
               <p data-score-owner={myPlayer} className="text-2xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
             </div>
-            <div ref={boardRef} className="relative shrink-0 w-full max-w-44 mancala-board rounded-3xl p-2">
+            <div ref={boardRef} className={`relative shrink-0 w-full ${isZigzag ? 'max-w-52' : 'max-w-44'} mancala-board rounded-3xl p-2`}>
               <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
-              <div className="space-y-0.5">
-                <div
-                  data-slot={opponentStoreOf(view.board, myPlayer)}
-                  aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(view.board, myPlayer)]} seeds`}
-                  className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
-                  <StoreSeeds count={view.board[opponentStoreOf(view.board, myPlayer)]} />
+              {isZigzag ? (
+                // The zigzag board stands up too: the partner's store is the
+                // top bar, mine the bottom bar, and four pit sections sit
+                // between them. Sowing snakes down section 1, up section 2,
+                // down section 3, up section 4, then wraps; the arrows show
+                // each section's direction.
+                <div className="space-y-1">
+                  <div
+                    data-slot={opponentStoreOf(view.board, myPlayer, view.size)}
+                    aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(view.board, myPlayer, view.size)]} seeds`}
+                    className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                    <StoreSeeds count={view.board[opponentStoreOf(view.board, myPlayer, view.size)]} />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[0, 1, 2, 3].map((section) => {
+                      // Sections 1 and 3 are sown top to bottom, so their
+                      // rows read down; sections 2 and 4 are sown bottom to
+                      // top, so their rows list the pits in reverse.
+                      const base = section === 0 ? 0 : section === 1 ? zigzagPerSection + 1 : section === 2 ? 2 * zigzagPerSection + 1 : 3 * zigzagPerSection + 2
+                      const downward = section % 2 === 0
+                      return (
+                        <div key={section} className="flex flex-col gap-1">
+                          <span aria-hidden="true" className="text-center text-[10px] font-bold leading-none text-white">
+                            {downward ? '↓' : '↑'}
+                          </span>
+                          {Array.from({ length: zigzagPerSection }, (_, row) => {
+                            const slot = downward ? base + row : base + (zigzagPerSection - 1 - row)
+                            const mine = myPits.includes(slot)
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                disabled={!mine || !myTurn || view.board[slot] === 0}
+                                data-slot={slot}
+                                onClick={() => { void move(slot) }}
+                                aria-label={mine
+                                  ? `Your pit: ${view.board[slot]} seeds. Tap to sow ${view.board[slot]}.`
+                                  : `${rivalName}'s pit: ${view.board[slot]} seeds`}
+                                className={`aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
+                                  mine && myTurn && view.board[slot] > 0 ? 'mancala-ready' : ''
+                                } ${view.status === 'playing' && view.last_move?.pit === slot ? 'mancala-last' : ''}`}>
+                                <Seeds count={view.board[slot]} />
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div
+                    data-slot={storeOf(view.board, myPlayer, view.size)}
+                    aria-label={`Your store: ${view.board[storeOf(view.board, myPlayer, view.size)]} seeds`}
+                    className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                    <StoreSeeds count={view.board[storeOf(view.board, myPlayer, view.size)]} />
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {Array.from({ length: boardConfig.pits }, (_, row) => {
-                    const myPit = pitsOf(view.board, myPlayer)[row]
-                    const theirPit = pitsOf(view.board, other(myPlayer))[boardConfig.pits - 1 - row]
-                    return (
-                      <Fragment key={row}>
-                        <button
-                          type="button"
-                          disabled={!myTurn || view.board[myPit] === 0}
-                          data-slot={myPit}
-                          onClick={() => { void move(myPit) }}
-                          aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
-                          className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
-                            myTurn && view.board[myPit] > 0 ? 'mancala-ready' : ''
-                          } ${view.status === 'playing' && view.last_move?.pit === myPit ? 'mancala-last' : ''}`}>
-                          <Seeds count={view.board[myPit]} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled
-                          data-slot={theirPit}
-                          aria-label={`${rivalName}'s pit: ${view.board[theirPit]} seeds`}
-                          className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default ${
-                            view.status === 'playing' && view.last_move?.pit === theirPit ? 'mancala-last' : ''
-                          }`}>
-                          <Seeds count={view.board[theirPit]} />
-                        </button>
-                      </Fragment>
-                    )
-                  })}
+              ) : (
+                <div className="space-y-0.5">
+                  <div
+                    data-slot={opponentStoreOf(view.board, myPlayer, view.size)}
+                    aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(view.board, myPlayer, view.size)]} seeds`}
+                    className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                    <StoreSeeds count={view.board[opponentStoreOf(view.board, myPlayer, view.size)]} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {Array.from({ length: boardConfig.pits }, (_, row) => {
+                      const myPit = pitsOf(view.board, myPlayer, view.size)[row]
+                      const theirPit = pitsOf(view.board, other(myPlayer), view.size)[boardConfig.pits - 1 - row]
+                      return (
+                        <Fragment key={row}>
+                          <button
+                            type="button"
+                            disabled={!myTurn || view.board[myPit] === 0}
+                            data-slot={myPit}
+                            onClick={() => { void move(myPit) }}
+                            aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
+                            className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
+                              myTurn && view.board[myPit] > 0 ? 'mancala-ready' : ''
+                            } ${view.status === 'playing' && view.last_move?.pit === myPit ? 'mancala-last' : ''}`}>
+                            <Seeds count={view.board[myPit]} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled
+                            data-slot={theirPit}
+                            aria-label={`${rivalName}'s pit: ${view.board[theirPit]} seeds`}
+                            className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default ${
+                              view.status === 'playing' && view.last_move?.pit === theirPit ? 'mancala-last' : ''
+                            }`}>
+                            <Seeds count={view.board[theirPit]} />
+                          </button>
+                        </Fragment>
+                      )
+                    })}
+                  </div>
+                  <div
+                    data-slot={storeOf(view.board, myPlayer, view.size)}
+                    aria-label={`Your store: ${view.board[storeOf(view.board, myPlayer, view.size)]} seeds`}
+                    className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                    <StoreSeeds count={view.board[storeOf(view.board, myPlayer, view.size)]} />
+                  </div>
                 </div>
-                <div
-                  data-slot={storeOf(view.board, myPlayer)}
-                  aria-label={`Your store: ${view.board[storeOf(view.board, myPlayer)]} seeds`}
-                  className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
-                  <StoreSeeds count={view.board[storeOf(view.board, myPlayer)]} />
-                </div>
-              </div>
+              )}
             </div>
             <div className="flex-1 min-w-0 text-center">
               <p className="text-xs font-semibold text-muted truncate">{rivalName}</p>
@@ -878,18 +965,28 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Board size</p>
                 <BoardSizePicker
-                  value={sizeOfBoard(game.board)}
+                  value={view.size}
+                  sizes={MANCALA_SIZES}
                   onPick={(size) => {
                     pickBoardSize(size)
                     // Like the clock, the size can only change before the
                     // first seed: the new empty board is saved for both phones.
                     if (boardPristine) {
-                      void persist({ ...game, board: emptyMancalaBoard(size), updated_at: new Date().toISOString() }, 'Could not change the board size. Try again.')
+                      const next: MancalaGame = { ...game, board: emptyMancalaBoard(size), updated_at: new Date().toISOString() }
+                      // Zigzag boards share the classic slot counts, so the
+                      // layout travels on the row; classic games clear the
+                      // column again (an upsert only touches the columns it
+                      // sends) and read the board's own length. The column
+                      // is only written once a row already carries it, so
+                      // classic play still works before the migration.
+                      if (isZigzagSize(size)) next.board_size = size
+                      else if (game.board_size != null) next.board_size = null
+                      void persist(next, 'Could not change the board size. Try again.')
                     }
                   }}
                   disabled={busy || !boardPristine}
                   hint={boardPristine
-                    ? 'Super is 8 pits with 6. The size locks in with the first move.'
+                    ? 'Zigzag sows through four sections — you own the 1st and 3rd. The size locks in with the first move.'
                     : 'The board size is locked once the first move is sown.'}
                 />
               </div>

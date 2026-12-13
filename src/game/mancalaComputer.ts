@@ -7,12 +7,13 @@
 // margin. Kept apart from the screen so it can be tested.
 
 import { applyMancalaMove, opponentStoreOf, pitsOf, storeOf, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
+import type { BoardSize } from './boardSize'
 import type { Difficulty } from './difficulty'
 
 // Savy: the score of one sow from the computer's point of view.
-function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player, extraTurn: boolean, status: MancalaStatus, winner: Player | null): number {
-  const mine = outcomeBoard[storeOf(board, computer)] - board[storeOf(board, computer)]
-  const theirs = outcomeBoard[opponentStoreOf(board, computer)] - board[opponentStoreOf(board, computer)]
+function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player, extraTurn: boolean, status: MancalaStatus, winner: Player | null, size?: BoardSize): number {
+  const mine = outcomeBoard[storeOf(board, computer, size)] - board[storeOf(board, computer, size)]
+  const theirs = outcomeBoard[opponentStoreOf(board, computer, size)] - board[opponentStoreOf(board, computer, size)]
   let score = mine - theirs
   if (extraTurn) score += 2
   if (status === 'finished') {
@@ -22,9 +23,10 @@ function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player
   return score
 }
 
-// The pit the computer sows, or null when it has no seeds left.
-export function computerPit(board: MancalaBoard, computer: Player, difficulty: Difficulty = 'chill'): number | null {
-  const options = pitsOf(board, computer).filter((pit) => board[pit] > 0)
+// The pit the computer sows, or null when it has no seeds left. Zigzag games
+// pass their size so the computer reads the right sections.
+export function computerPit(board: MancalaBoard, computer: Player, difficulty: Difficulty = 'chill', size?: BoardSize): number | null {
+  const options = pitsOf(board, computer, size).filter((pit) => board[pit] > 0)
   if (options.length === 0) return null
   if (difficulty === 'savy') {
     // Score every sow, then pick randomly among the best so games are not
@@ -32,9 +34,9 @@ export function computerPit(board: MancalaBoard, computer: Player, difficulty: D
     let best: number[] = []
     let bestScore = -Infinity
     for (const pit of options) {
-      const outcome = applyMancalaMove(board, pit, computer)
+      const outcome = applyMancalaMove(board, pit, computer, size)
       if (!outcome) continue
-      const score = savyScore(board, outcome.board, computer, outcome.nextTurn === computer, outcome.status, outcome.winner)
+      const score = savyScore(board, outcome.board, computer, outcome.nextTurn === computer, outcome.status, outcome.winner, size)
       if (score > bestScore) {
         bestScore = score
         best = [pit]
@@ -47,7 +49,7 @@ export function computerPit(board: MancalaBoard, computer: Player, difficulty: D
   // A move whose last seed lands in your own store buys another turn: take
   // every one of those, the biggest pile first.
   const extraTurn = options.filter((pit) => {
-    const outcome = applyMancalaMove(board, pit, computer)
+    const outcome = applyMancalaMove(board, pit, computer, size)
     return outcome !== null && outcome.status === 'playing' && outcome.nextTurn === computer
   })
   if (extraTurn.length > 0) {

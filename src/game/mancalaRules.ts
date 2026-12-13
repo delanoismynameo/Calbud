@@ -1,13 +1,21 @@
 // Mancala (Kalah) rules, kept apart from the screen so they can be tested.
-// There are two board sizes: the standard 14 slots (indices 0-5 are player
-// one's pits, index 6 player one's store, indices 7-12 player two's pits, and
-// index 13 player two's store, 4 seeds per pit) and the super 18 slots (0-7
-// player one's pits, 8 player one's store, 9-16 player two's pits, 17 player
-// two's store, 6 seeds per pit). Everything reads the layout from the board's
-// own length. Sowing runs in index order (counter-clockwise on screen) and
+// There are two classic board sizes: the standard 14 slots (indices 0-5 are
+// player one's pits, index 6 player one's store, indices 7-12 player two's
+// pits, and index 13 player two's store, 4 seeds per pit) and the super 18
+// slots (0-7 player one's pits, 8 player one's store, 9-16 player two's pits,
+// 17 player two's store, 6 seeds per pit). Everything reads the layout from
+// the board's own length — EXCEPT the two zigzag boards, which share those
+// lengths: a zigzag game carries its size on the shared row (board_size) and
+// every function takes that size explicitly.
+//
+// The zigzag board has four sections of `pits / 2` pits (3 standard, 4
+// super). In ring order: section 1 (player one's, sown top to bottom),
+// player one's store, section 2 (player two's, sown bottom to top), section 3
+// (player one's, top to bottom), player two's store, section 4 (player
+// two's, bottom to top), then the loop wraps. Sowing runs in index order and
 // skips the opponent's store, so a lap never feeds the other side's store.
 
-import type { BoardSize } from './boardSize'
+import { isBoardSize, isZigzagSize, type BoardSize } from './boardSize'
 
 export type Player = 0 | 1
 export type MancalaBoard = number[]
@@ -29,9 +37,12 @@ export interface MancalaConfig {
   seeds: number
 }
 
-// The board's layout: an 18-slot board is super, anything else standard.
-export function mancalaConfig(board: MancalaBoard): MancalaConfig {
-  return board.length === SUPER_MANCALA_SLOTS
+// The board's layout: pits a side and seeds per pit. Without a size it reads
+// the classic layout from the board's own length; a zigzag board shares those
+// lengths, so zigzag callers must pass the size from the game row.
+export function mancalaConfig(board: MancalaBoard, size?: BoardSize): MancalaConfig {
+  const s = size ?? sizeOfBoard(board)
+  return s === 'super' || s === 'zigzagSuper'
     ? { pits: SUPER_PITS_PER_SIDE, seeds: SUPER_SEEDS_PER_PIT }
     : { pits: PITS_PER_SIDE, seeds: SEEDS_PER_PIT }
 }
@@ -40,40 +51,69 @@ export function sizeOfBoard(board: MancalaBoard): BoardSize {
   return board.length === SUPER_MANCALA_SLOTS ? 'super' : 'standard'
 }
 
+// The size a shared game row plays under: the board_size column when it holds
+// a valid size (zigzag boards carry it), else the classic layout read from the
+// board's own length. Older rows have no column at all.
+export function sizeOfGameRow(board: MancalaBoard, boardSize: unknown): BoardSize {
+  return isBoardSize(boardSize) ? boardSize : sizeOfBoard(board)
+}
+
 export function other(player: Player): Player {
   return player === 0 ? 1 : 0
 }
 
 // The pit indices a player owns, in sowing order.
-export function pitsOf(board: MancalaBoard, player: Player): number[] {
-  const { pits } = mancalaConfig(board)
-  return player === 0
-    ? Array.from({ length: pits }, (_, i) => i)
-    : Array.from({ length: pits }, (_, i) => pits + 1 + i)
+export function pitsOf(board: MancalaBoard, player: Player, size?: BoardSize): number[] {
+  const config = mancalaConfig(board, size)
+  if (!isZigzagSize(size ?? sizeOfBoard(board))) {
+    const { pits } = config
+    return player === 0
+      ? Array.from({ length: pits }, (_, i) => i)
+      : Array.from({ length: pits }, (_, i) => pits + 1 + i)
+  }
+  // Zigzag: player one owns sections 1 and 3, player two sections 2 and 4.
+  const k = config.pits / 2
+  const ranges = player === 0
+    ? [[0, k - 1], [2 * k + 1, 3 * k]]
+    : [[k + 1, 2 * k], [3 * k + 2, 4 * k + 1]]
+  return ranges.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i))
 }
 
 // The store each player owns; the opponent's is the other one.
-export function storeOf(board: MancalaBoard, player: Player): number {
-  return player === 0 ? mancalaConfig(board).pits : board.length - 1
+export function storeOf(board: MancalaBoard, player: Player, size?: BoardSize): number {
+  if (!isZigzagSize(size ?? sizeOfBoard(board))) {
+    return player === 0 ? mancalaConfig(board, size).pits : board.length - 1
+  }
+  // Zigzag stores: player one's sits after section 1, player two's after
+  // section 3.
+  const k = mancalaConfig(board, size).pits / 2
+  return player === 0 ? k : 3 * k + 1
 }
 
-export function opponentStoreOf(board: MancalaBoard, player: Player): number {
-  return storeOf(board, player === 0 ? 1 : 0)
+export function opponentStoreOf(board: MancalaBoard, player: Player, size?: BoardSize): number {
+  return storeOf(board, player === 0 ? 1 : 0, size)
 }
 
 export function emptyMancalaBoard(size: BoardSize = 'standard'): MancalaBoard {
-  const isSuper = size === 'super'
-  const board = Array<number>(isSuper ? SUPER_MANCALA_SLOTS : MANCALA_SLOTS).fill(0)
-  const pits = isSuper ? SUPER_PITS_PER_SIDE : PITS_PER_SIDE
-  const seeds = isSuper ? SUPER_SEEDS_PER_PIT : SEEDS_PER_PIT
-  for (let i = 0; i < pits; i++) board[i] = seeds
-  for (let i = pits + 1; i < board.length - 1; i++) board[i] = seeds
+  const config = mancalaConfig([], size)
+  const board = Array<number>(config.pits === SUPER_PITS_PER_SIDE ? SUPER_MANCALA_SLOTS : MANCALA_SLOTS).fill(0)
+  if (isZigzagSize(size)) {
+    // Every pit of every section is filled; the two store slots stay empty.
+    const k = config.pits / 2
+    for (let i = 0; i < board.length; i++) {
+      if (i === k || i === 3 * k + 1) continue
+      board[i] = config.seeds
+    }
+    return board
+  }
+  for (let i = 0; i < config.pits; i++) board[i] = config.seeds
+  for (let i = config.pits + 1; i < board.length - 1; i++) board[i] = config.seeds
   return board
 }
 
 // True when every pit on `player`'s side is empty.
-export function sideEmpty(board: MancalaBoard, player: Player): boolean {
-  return pitsOf(board, player).every((i) => board[i] === 0)
+export function sideEmpty(board: MancalaBoard, player: Player, size?: BoardSize): boolean {
+  return pitsOf(board, player, size).every((i) => board[i] === 0)
 }
 
 export interface MoveOutcome {
@@ -89,8 +129,8 @@ export interface MoveOutcome {
 // mover's own store buys another turn. When a side runs out of seeds the game
 // ends: whatever is left in each side's pits is swept into its store, and the
 // bigger store wins (a tie leaves winner null).
-export function applyMancalaMove(board: MancalaBoard, pit: number, player: Player): MoveOutcome | null {
-  if (!pitsOf(board, player).includes(pit)) return null
+export function applyMancalaMove(board: MancalaBoard, pit: number, player: Player, size?: BoardSize): MoveOutcome | null {
+  if (!pitsOf(board, player, size).includes(pit)) return null
   const seeds = board[pit]
   if (seeds <= 0) return null
 
@@ -104,28 +144,28 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
   while (remaining > 0) {
     cursor = (cursor + 1) % slots
     // The opponent's store never receives a seed.
-    if (cursor === opponentStoreOf(board, player)) continue
+    if (cursor === opponentStoreOf(board, player, size)) continue
     next[cursor] += 1
     remaining -= 1
-    lastInStore = cursor === storeOf(board, player)
+    lastInStore = cursor === storeOf(board, player, size)
   }
 
   let status: MancalaStatus = 'playing'
   let winner: Player | null = null
   let nextTurn: Player = other(player)
-  if (sideEmpty(next, player) || sideEmpty(next, other(player))) {
+  if (sideEmpty(next, player, size) || sideEmpty(next, other(player), size)) {
     // Sweep both sides into their stores and compare.
     for (const p of [0, 1] as Player[]) {
       let leftover = 0
-      for (const i of pitsOf(board, p)) {
+      for (const i of pitsOf(board, p, size)) {
         leftover += next[i]
         next[i] = 0
       }
-      next[storeOf(board, p)] += leftover
+      next[storeOf(board, p, size)] += leftover
     }
     status = 'finished'
-    const s0 = next[storeOf(board, 0)]
-    const s1 = next[storeOf(board, 1)]
+    const s0 = next[storeOf(board, 0, size)]
+    const s1 = next[storeOf(board, 1, size)]
     winner = s0 > s1 ? 0 : s1 > s0 ? 1 : null
   }
 
@@ -139,8 +179,8 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
 }
 
 // The score line for the screen: both stores, player one first.
-export function mancalaScores(board: MancalaBoard): [number, number] {
-  return [board[storeOf(board, 0)], board[storeOf(board, 1)]]
+export function mancalaScores(board: MancalaBoard, size?: BoardSize): [number, number] {
+  return [board[storeOf(board, 0, size)], board[storeOf(board, 1, size)]]
 }
 
 // What the mover records on the shared row for its last move, so the other
@@ -185,8 +225,8 @@ export interface SowPath {
 // it stops before the sweep so the animation can show the landing spots and
 // the leftover seeds separately. Returns null for the same inputs the move
 // rejects (empty pit, other side, a store).
-export function mancalaSowPath(board: MancalaBoard, pit: number, player: Player): SowPath | null {
-  if (!pitsOf(board, player).includes(pit)) return null
+export function mancalaSowPath(board: MancalaBoard, pit: number, player: Player, size?: BoardSize): SowPath | null {
+  if (!pitsOf(board, player, size).includes(pit)) return null
   const seeds = board[pit]
   if (seeds <= 0) return null
 
@@ -197,7 +237,7 @@ export function mancalaSowPath(board: MancalaBoard, pit: number, player: Player)
   let remaining = seeds
   while (remaining > 0) {
     cursor = (cursor + 1) % board.length
-    if (cursor === opponentStoreOf(board, player)) continue
+    if (cursor === opponentStoreOf(board, player, size)) continue
     afterSow[cursor] += 1
     slots.push(cursor)
     remaining -= 1

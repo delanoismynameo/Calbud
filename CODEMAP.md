@@ -108,7 +108,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useRecentFoods.ts`: useRecentFoods
 
 ### src/game/
-- `BoardSizePicker.tsx`: BoardSizePicker. _The Standard / Super board-size buttons both mini games offer, on the start screen and in the Options card. Same look as the difficulty…_
+- `BoardSizePicker.tsx`: BoardSizePicker. _The board-size buttons both mini games offer, on the start screen and in the Options card. Same look as the difficulty buttons. Mancala…_
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
 - `GameChip.tsx`: GameChip. _A small header chip button on the mini game screens: the Options ("•••") chip and the mode toggle ("vs Computer" / "With partner") look the…_
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
@@ -116,7 +116,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
 - `WinLengthPicker.tsx`: WinLengthPicker. _The 3 / 4 / 5 "in a row" buttons Connect Four offers on the start screen and in the Options card, so a game can be "connect less" (3) or…_
-- `boardSize.ts`: isBoardSize, loadBoardSize, saveBoardSize; types: BoardSize. _The board size a device starts new games with: 'standard' (Connect Four 7 x 6, Mancala 6 pits with 4 seeds) or 'super' (Connect Four 10 x…_
+- `boardSize.ts`: isBoardSize, isZigzagSize, loadBoardSize, saveBoardSize; types: BoardSize. _The board size a device starts new games with: 'standard' (Connect Four 7 x 6, Mancala 6 pits with 4 seeds), 'super' (Connect Four 10 x 8,…_
 - `c4Computer.ts` (tested): playableColumns, computerColumn. _The computer opponent for Connect Four, at two levels. "Chill" takes a win when it can, blocks the human's win when it must, and otherwise…_
 - `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playWinJingle, playLoseTone, playSeedTick. _The mini games' sounds — the "your turn" chime, the drop thud, the seed tick, the win/loss jingles — plus this device's opt-in. Browsers…_
 - `connect4.ts` (tested): ROWS, COLS, CELLS, SUPER_ROWS, SUPER_COLS, SUPER_CELLS, dimsFor, sizeOfCells, WIN_LENGTHS, DEFAULT_WIN_LENGTH, isWinLength, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove, lastLandedCell; types: BoardDims, Player, Cell, Board, GameStatus, WinLength, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is row-major: index = row * cols + col, row 0 is the top. A…_
@@ -126,9 +126,9 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `gameOutcome.ts` (tested): tallyLine, gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
 - `gameWins.ts` (tested): combinedWins; types: GameWins. _The mini games hub: every game keeps its own win tallies on its shared row (wins_one for player_one, wins_two for the other). This helper…_
 - `localGame.ts` (tested): isRecord, loadLocalGame, saveLocalGame; types: LocalStorageLike. _Storage for the "vs computer" games. Those games live on this device only: they never touch the shared Supabase rows, so they can run while…_
-- `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row, realtime keeps the phones in…_
+- `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row._
 - `mancalaComputer.ts` (tested): computerPit. _The computer opponent for Mancala (Kalah), under the same rules the app plays: no captures, and a last seed landing in your own store buys…_
-- `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, SUPER_PITS_PER_SIDE, SUPER_SEEDS_PER_PIT, SUPER_MANCALA_SLOTS, mancalaConfig, sizeOfBoard, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MancalaConfig, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. There are two board sizes: the standard 14 slots (indices 0-5 are…_
+- `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, SUPER_PITS_PER_SIDE, SUPER_SEEDS_PER_PIT, SUPER_MANCALA_SLOTS, mancalaConfig, sizeOfBoard, sizeOfGameRow, other, pitsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MancalaConfig, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. There are two classic board sizes: the standard 14 slots (indices…_
 - `presence.tsx`: PresenceProvider, usePartnerOnline, PartnerOfflinePill. _Is the partner's phone connected right now? One presence channel per household: every signed-in device joins `household-<id>` and tracks…_
 - `remoteSow.ts` (tested): emptyTracker, moveMatchesBase, ingest, replayLanded; types: QueuedMove, QueuedReplay, ReplayTracker, ReplayStep. _The waiting screen's bookkeeping for replaying the opponent's sow animation (the remote-sow feature), kept apart from the screen so it can…_
 - `turnAlerts.tsx`: useTurnAlerts, AlertsSection. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
@@ -276,3 +276,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261213200000_mancala_timer.sql`
 - `20261213300000_connect4_last_move.sql`
 - `20261213400000_connect4_win_length.sql`
+- `20261213500000_mancala_board_size.sql`

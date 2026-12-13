@@ -1,15 +1,22 @@
 import { supabase } from '../lib/supabase'
 import type { LastMove, MancalaBoard, MancalaStatus, Player } from './mancalaRules'
+import type { BoardSize } from './boardSize'
 import type { GameTimer } from './connect4'
 
 // One shared Mancala row per household, exactly like connect4_games: both
-// players read and update the same row, realtime keeps the phones in step.
+// players read and update the same row.
 export interface MancalaGame {
   household_id: string
   player_one: string
-  // 14 slots: 0-5 player one's pits, 6 player one's store,
-  // 7-12 player two's pits, 13 player two's store.
+  // Classic boards: 14 slots (0-5 player one's pits, 6 player one's store,
+  // 7-12 player two's pits, 13 player two's store) or 18 slots for super.
+  // Zigzag boards share those lengths and carry their layout in board_size.
   board: MancalaBoard
+  // The board layout: null or absent on classic games (read from the board's
+  // own length); 'zigzag' / 'zigzagSuper' on the four-section zigzag boards.
+  // Only sent for zigzag games, so classic play still works before the
+  // board_size migration is applied.
+  board_size?: BoardSize | null
   started_by: Player
   turn: Player
   status: MancalaStatus

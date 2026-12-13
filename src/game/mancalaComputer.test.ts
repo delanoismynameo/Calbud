@@ -132,3 +132,32 @@ describe('computerPit (savy)', () => {
     }
   })
 })
+
+describe('computerPit on the zigzag board', () => {
+  it('chill plays a non-empty pit of its own sections', () => {
+    const board = emptyMancalaBoard('zigzag')
+    const mine = pitsOf(board, 1, 'zigzag')
+    for (let i = 0; i < 20; i++) {
+      const pit = computerPit(board, 1, 'chill', 'zigzag')
+      if (pit === null) expect.fail('computer found no pit')
+      expect(mine).toContain(pit)
+      expect(board[pit]).toBe(4)
+    }
+  })
+
+  it('takes the extra turn through its own store', () => {
+    // Pit 6 (top of section 2) sows 7, 8, 9 and lands in store 10: the only
+    // move that buys another turn on the opening board.
+    const board = emptyMancalaBoard('zigzag')
+    expect(computerPit(board, 1, 'chill', 'zigzag')).toBe(6)
+    expect(computerPit(board, 1, 'savy', 'zigzag')).toBe(6)
+  })
+
+  it('plays on from a mid-game zigzag board', () => {
+    const out = applyMancalaMove(emptyMancalaBoard('zigzag'), 0, 0, 'zigzag')!
+    const pit = computerPit(out.board, 1, 'chill', 'zigzag')
+    if (pit === null) expect.fail('computer found no pit')
+    expect(pitsOf(out.board, 1, 'zigzag')).toContain(pit)
+    expect(out.board[pit]).toBeGreaterThan(0)
+  })
+})

@@ -13,7 +13,7 @@
 //    board, so the next move never replays on a stale one.
 
 import type { MancalaGame } from './mancalaApi'
-import { applyMancalaMove, needsRemoteSowAnimation, type Player } from './mancalaRules'
+import { applyMancalaMove, needsRemoteSowAnimation, sizeOfGameRow, type Player } from './mancalaRules'
 
 export interface QueuedMove {
   game: MancalaGame
@@ -56,7 +56,7 @@ export type ReplayStep =
 export function moveMatchesBase(base: MancalaGame, game: MancalaGame): boolean {
   const lm = game.last_move
   if (!lm) return false
-  const outcome = applyMancalaMove(base.board, lm.pit, lm.player)
+  const outcome = applyMancalaMove(base.board, lm.pit, lm.player, sizeOfGameRow(base.board, base.board_size))
   if (!outcome) return false
   return (
     outcome.board.length === game.board.length &&
