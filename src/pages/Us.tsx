@@ -13,6 +13,7 @@ import PersonDay from '../household/PersonDay'
 import ConnectFour from '../game/ConnectFour'
 import Mancala from '../game/Mancala'
 import MiniGames from '../game/MiniGames'
+import { PresenceProvider } from '../game/presence'
 import { useConnect4Game } from '../game/useConnect4Game'
 import { useMancalaGame } from '../game/useMancalaGame'
 import { combinedWins } from '../game/gameWins'
@@ -46,20 +47,30 @@ export default function Us() {
   }
   if (viewing === 'minigames' && household && partner && profile) {
     return (
-      <MiniGames
-        householdId={household.id}
-        me={profile}
-        partner={partner}
-        onBack={() => setViewing(null)}
-        onOpen={(game) => setViewing(game)}
-      />
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <MiniGames
+          householdId={household.id}
+          me={profile}
+          partner={partner}
+          onBack={() => setViewing(null)}
+          onOpen={(game) => setViewing(game)}
+        />
+      </PresenceProvider>
     )
   }
   if (viewing === 'connect4' && household && partner && profile) {
-    return <ConnectFour householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+    return (
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <ConnectFour householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+      </PresenceProvider>
+    )
   }
   if (viewing === 'mancala' && household && partner && profile) {
-    return <Mancala householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+    return (
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <Mancala householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+      </PresenceProvider>
+    )
   }
 
   return (

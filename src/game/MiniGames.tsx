@@ -1,6 +1,7 @@
 import { useMancalaGame } from './useMancalaGame'
 import { useConnect4Game } from './useConnect4Game'
 import { combinedWins } from './gameWins'
+import { usePartnerOnline } from './presence'
 import type { Profile } from '../lib/types'
 
 // The mini games hub: every game the household offers, with its win tally.
@@ -20,6 +21,7 @@ interface Props {
 export default function MiniGames({ householdId, me, partner, onBack, onOpen }: Props) {
   const { game: c4 } = useConnect4Game(householdId)
   const { game: mancala } = useMancalaGame(householdId)
+  const partnerOnline = usePartnerOnline()
 
   const total = combinedWins([c4, mancala], me.id, partner.id)
 
@@ -30,18 +32,29 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
     return `${me.display_name} ${mine} – ${theirs} ${partner.display_name}`
   }
 
-  const rows: { id: MiniGameId; name: string; blurb: string; wins: string | null }[] = [
+  // A live game's badge: whose move it is right now. "Your turn" gets the
+  // gold ring so it reads as "tap this one"; the rest stay plain.
+  const stateBadge = (status: string, turn: number, player_one: string): { text: string; mine: boolean } | null => {
+    if (status !== 'playing') return null
+    const mySide = player_one === me.id ? 0 : 1
+    if (turn === mySide) return { text: 'Your turn', mine: true }
+    return { text: `${partner.display_name}'s turn`, mine: false }
+  }
+
+  const rows: { id: MiniGameId; name: string; blurb: string; wins: string | null; badge: { text: string; mine: boolean } | null }[] = [
     {
       id: 'connect4',
       name: 'Connect Four',
       blurb: 'Line up four discs before your partner does.',
       wins: c4 ? winsLine(c4.wins_one, c4.wins_two, c4.player_one) : null,
+      badge: c4 ? stateBadge(c4.status, c4.turn, c4.player_one) : null,
     },
     {
       id: 'mancala',
       name: 'Mancala',
       blurb: 'Sow the seeds, fill your store, out-score your partner.',
       wins: mancala ? winsLine(mancala.wins_one, mancala.wins_two, mancala.player_one) : null,
+      badge: mancala ? stateBadge(mancala.status, mancala.turn, mancala.player_one) : null,
     },
   ]
 
@@ -51,6 +64,10 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
         <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
         <h1 className="flex-1 text-center text-2xl font-extrabold text-ink">Mini games</h1>
       </div>
+
+      {partnerOnline === false && (
+        <p className="text-center text-xs text-muted">{partner.display_name} is offline</p>
+      )}
 
       {total && (
         <p className="text-center text-sm text-muted">
@@ -65,11 +82,23 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
             type="button"
             onClick={() => { onOpen(row.id) }}
             className="bg-card rounded-3xl shadow-card p-4 w-full text-left space-y-1">
-            <p className="font-semibold text-ink">{row.name}</p>
+            <div className="flex items-center gap-2">
+              <p className="font-semibold text-ink">{row.name}</p>
+              {row.badge && (
+                <span
+                  className={`ml-auto shrink-0 text-xs font-bold rounded-full px-2.5 py-1 bg-coral-light text-ink ${row.badge.mine ? 'ring-2 ring-c4-gold' : ''}`}>
+                  {row.badge.text}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-muted">{row.blurb}</p>
-            <p className="text-sm font-bold text-ink">
-              {row.wins ?? `Not played yet — start a game with ${partner.display_name} →`}
-            </p>
+            {row.wins ? (
+              <span className="inline-block px-2.5 py-1 rounded-full bg-coral-light text-sm font-extrabold text-ink">
+                {row.wins}
+              </span>
+            ) : (
+              <p className="text-sm font-bold text-muted">Not played yet →</p>
+            )}
           </button>
         ))}
       </div>

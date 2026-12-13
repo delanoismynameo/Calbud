@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime } from './c4Sound'
+import { isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playSeedTick } from './c4Sound'
 
 // Vitest runs in a Node environment, so give the module a minimal browser
 // localStorage to exercise the opt-in round-trip.
@@ -34,5 +34,7 @@ describe('Connect Four turn chime', () => {
   it('does not throw when Web Audio is unavailable', () => {
     expect(() => unlockAudio()).not.toThrow()
     expect(() => playTurnChime()).not.toThrow()
+    expect(() => playDropThud()).not.toThrow()
+    expect(() => playSeedTick()).not.toThrow()
   })
 })

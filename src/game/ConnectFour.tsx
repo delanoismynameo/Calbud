@@ -6,10 +6,12 @@ import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoar
 import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
-import { unlockAudio } from './c4Sound'
-import { gameOutcome } from './gameOutcome'
+import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
+import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 import { useGameMode, type GameMode } from './gameMode'
+import { useDifficulty } from './difficulty'
+import { usePartnerOnline, PartnerOfflinePill } from './presence'
 import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
@@ -87,6 +89,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  // How hard the computer plays (shared by both mini games).
+  const [difficulty, switchDifficulty] = useDifficulty()
+  // Whether the partner's phone is on the household presence channel.
+  const partnerOnline = usePartnerOnline()
   // The computer game lives on this device only, in localStorage.
   const [local, setLocal] = useState<LocalC4 | null>(() => loadLocalGame(localKey(householdId), isLocalC4))
   // Turn alerts: the chime opt-in and the push opt-in, shared with Mancala.
@@ -175,6 +181,28 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     prevCells.current = view ? [...view.cells] : null
   }, [view?.cells])
 
+  // A thud when the OPPONENT's disc lands (mine is played in drop()). The
+  // dropping set is rebuilt on every board change; only fresh opponent discs
+  // count, so my own move — applied optimistically — never double-thuds, and
+  // the realtime echo of my own disc finds no new cells.
+  useEffect(() => {
+    if (!view) return
+    const opponentLanded = [...dropping].some((i) => view.cells[i] !== null && view.cells[i] !== myPlayer)
+    if (opponentLanded && isC4SoundEnabled()) playDropThud()
+  }, [dropping, view, myPlayer])
+
+  // The column the pointer (or keyboard focus) is aiming at, for the ghost
+  // disc at the top of the board. Null when nothing is aimed at.
+  const [aimCol, setAimCol] = useState<number | null>(null)
+  const aimFrom = (target: EventTarget | null): number | null => {
+    const el = target instanceof HTMLElement ? target.closest<HTMLElement>('button[data-col]') : null
+    const col = el?.dataset.col
+    return col === undefined ? null : Number(col)
+  }
+  // The ghost only makes sense while it is my turn and the column can still
+  // take a disc.
+  const colFree = (col: number) => view ? view.cells.some((_, r) => view.cells[r * COLS + col] === null) : false
+
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
@@ -236,13 +264,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     let cancelled = false
     const id = window.setTimeout(() => {
       if (cancelled) return
-      const col = computerColumn(local.cells, 1)
+      const col = computerColumn(local.cells, 1, difficulty)
       if (col === null) return
       const outcome = applyMove(local.cells, col, 1)
       if (outcome) setLocalMove(outcome)
     }, 650)
     return () => { cancelled = true; window.clearTimeout(id) }
-  }, [mode, local])
+  }, [mode, local, difficulty])
 
   const startGame = async () => {
     const next: Connect4Game = {
@@ -267,6 +295,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     if (!view || !myTurn) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
+    if (soundOn) playDropThud()
     const outcome = applyMove(view.cells, col, myPlayer)
     if (!outcome) return
     if (mode === 'computer') {
@@ -392,7 +421,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         {backButton}
-        {mode === 'partner' && game && (
+        {(mode === 'computer' || (mode === 'partner' && game)) && (
           <GameChip label="•••" ariaLabel="Options" expanded={showOptions} onClick={() => { setShowOptions(!showOptions) }} />
         )}
         <GameChip
@@ -402,6 +431,27 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         <h1 className="ml-auto text-lg sm:text-2xl font-extrabold text-ink">Connect Four</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
+
+      {showOptions && mode === 'computer' && (
+        <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4">
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-ink">Computer difficulty</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['chill', 'savy'] as const).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={difficulty === level}
+                  onClick={() => { switchDifficulty(level) }}
+                  className={`px-3 py-1.5 rounded-xl border text-sm font-bold shadow-card ${difficulty === level ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
+                  {level === 'chill' ? 'Chill' : 'Savy'}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted">Chill plays the friendly basics. Savy grows its own lines and plays to win.</p>
+          </div>
+        </div>
+      )}
 
       {!view ? (
         <div className="text-center space-y-3 pt-2">
@@ -454,7 +504,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                           {wins} <span className="text-xs font-semibold text-muted">wins</span>
                         </p>
                         {remaining && (
-                          <p className={`text-sm font-extrabold tabular-nums ${active ? 'text-ink' : 'text-muted'}`}>
+                          <p
+                            className={`text-sm font-extrabold tabular-nums ${active ? 'text-ink' : 'text-muted'} ${
+                              active && remaining[player] <= 20 ? 'c4-clock-low' : ''
+                            }`}>
                             {formatClock(remaining[player])}
                           </p>
                         )}
@@ -482,13 +535,21 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </span>
           </div>
 
-          <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5">
-            <div className="grid grid-cols-7 gap-1.5">
+          <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5 relative">
+            <div
+              className="grid grid-cols-7 gap-1.5"
+              onMouseOver={(event) => { const col = aimFrom(event.target); if (col !== null) setAimCol(col) }}
+              onMouseLeave={() => { setAimCol(null) }}
+              onFocus={(event) => { const col = aimFrom(event.target); if (col !== null) setAimCol(col) }}
+              onBlur={() => { setAimCol(null) }}>
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const col = i % COLS
                 const row = Math.floor(i / COLS)
                 const cell = view.cells[i]
                 const inWinLine = view.win_line?.includes(i) ?? false
+                // Once a line wins, the other discs fade back so the winning
+                // line reads first.
+                const dimmed = view.win_line !== null && cell !== null && !inWinLine
                 const color = cell !== null ? discColor(cell) : null
                 // The drop starts just above the top of the board: the disc's
                 // top edge sits a little above the board for every row, so it
@@ -503,12 +564,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     key={i}
                     type="button"
                     disabled={!myTurn}
+                    data-col={col}
                     onClick={() => { void drop(col) }}
                     aria-label={`Drop a disc in column ${col + 1}`}
                     className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
                         style={discStyle}
                       />
                     )}
@@ -516,6 +578,24 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 )
               })}
             </div>
+            {/* The aim ghost: a translucent disc of my color waiting at the
+                top of the column I point at (or have focused). It disappears
+                when it is not my turn or the column is full. */}
+            {myTurn && aimCol !== null && colFree(aimCol) && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute z-10 rounded-full c4-disc"
+                style={{
+                  left: `calc(0.625rem + ${aimCol} * ((100% - 3.5rem) / 7 + 0.375rem))`,
+                  width: 'calc((100% - 3.5rem) / 7)',
+                  top: '-0.5rem',
+                  aspectRatio: '1 / 1',
+                  backgroundColor: discColor(myPlayer),
+                  backgroundImage: discGradient(discColor(myPlayer)) ?? undefined,
+                  opacity: 0.5,
+                }}
+              />
+            )}
           </div>
 
           <div className="text-center">
@@ -600,13 +680,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               outcome={outcome}
               partnerName={rivalName}
               headline={view.status === 'timeout' ? statusText ?? undefined : undefined}
-              detail={`${me.display_name} ${mySeriesWins} – ${theirSeriesWins} ${rivalName}`}
+              detail={tallyLine(me.display_name, mySeriesWins, theirSeriesWins, rivalName)}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />
           )}
         </>
       )}
+      {mode === 'partner' && partnerOnline === false && <PartnerOfflinePill name={rivalName} />}
     </div>
   )
 }

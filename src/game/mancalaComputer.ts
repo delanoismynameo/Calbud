@@ -1,13 +1,49 @@
 // The computer opponent for Mancala (Kalah), under the same rules the app
 // plays: no captures, and a last seed landing in your own store buys another
-// turn. Kept apart from the screen so it can be tested.
+// turn. Two levels: "chill" takes extra-turn moves biggest-first and
+// otherwise plays randomly; "savy" scores every sow one move further —
+// seeds into your own store count for you, seeds into theirs for them, an
+// extra turn is a bonus, and a game-ending move is scored by the final
+// margin. Kept apart from the screen so it can be tested.
 
-import { applyMancalaMove, pitsOf, type MancalaBoard, type Player } from './mancalaRules'
+import { applyMancalaMove, opponentStoreOf, pitsOf, storeOf, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
+import type { Difficulty } from './difficulty'
+
+// Savy: the score of one sow from the computer's point of view.
+function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player, extraTurn: boolean, status: MancalaStatus, winner: Player | null): number {
+  const mine = outcomeBoard[storeOf(computer)] - board[storeOf(computer)]
+  const theirs = outcomeBoard[opponentStoreOf(computer)] - board[opponentStoreOf(computer)]
+  let score = mine - theirs
+  if (extraTurn) score += 2
+  if (status === 'finished') {
+    // Ending the game wins or loses it outright; weigh that above any seeds.
+    score += winner === computer ? 100 : winner === null ? 0 : -100
+  }
+  return score
+}
 
 // The pit the computer sows, or null when it has no seeds left.
-export function computerPit(board: MancalaBoard, computer: Player): number | null {
+export function computerPit(board: MancalaBoard, computer: Player, difficulty: Difficulty = 'chill'): number | null {
   const options = pitsOf(computer).filter((pit) => board[pit] > 0)
   if (options.length === 0) return null
+  if (difficulty === 'savy') {
+    // Score every sow, then pick randomly among the best so games are not
+    // identical every time.
+    let best: number[] = []
+    let bestScore = -Infinity
+    for (const pit of options) {
+      const outcome = applyMancalaMove(board, pit, computer)
+      if (!outcome) continue
+      const score = savyScore(board, outcome.board, computer, outcome.nextTurn === computer, outcome.status, outcome.winner)
+      if (score > bestScore) {
+        bestScore = score
+        best = [pit]
+      } else if (score === bestScore) {
+        best.push(pit)
+      }
+    }
+    return best[Math.floor(Math.random() * best.length)] ?? options[0]
+  }
   // A move whose last seed lands in your own store buys another turn: take
   // every one of those, the biggest pile first.
   const extraTurn = options.filter((pit) => {

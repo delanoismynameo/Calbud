@@ -1,18 +1,21 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, SEEDS_PER_PIT, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
 import { computerPit } from './mancalaComputer'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
 import { notifyTurnPush } from './connect4Api'
 import { useMancalaGame } from './useMancalaGame'
-import { unlockAudio } from './c4Sound'
-import { gameOutcome } from './gameOutcome'
+import { unlockAudio, playSeedTick, isC4SoundEnabled } from './c4Sound'
+import { formatClock, timerRemaining, type GameTimer } from './connect4'
+import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 import { useGameMode, type GameMode } from './gameMode'
+import { useDifficulty } from './difficulty'
+import { usePartnerOnline, PartnerOfflinePill } from './presence'
 import { useGameSave } from './useGameSave'
-import { useTurnAlerts, AlertsPanel } from './turnAlerts'
+import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
 import GameResult from './GameResult'
@@ -26,6 +29,10 @@ import GameResult from './GameResult'
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-mancala-mode'
 const localKey = (householdId: string) => `calbud-mancala-local-${householdId}`
+
+// Clock lengths offered for a timed game; null is "no clock" (same choices as
+// Connect Four).
+const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 
 // This device's game against the computer, kept in localStorage.
 interface LocalMancala {
@@ -46,6 +53,8 @@ interface MancalaView {
   winner: Player | null
   wins_one: number
   wins_two: number
+  // Chess-style clock, or null when the game has none (computer games never do).
+  timer: GameTimer | null
 }
 
 const isBoard = (value: unknown): value is MancalaBoard =>
@@ -57,7 +66,7 @@ const isLocalMancala = (value: unknown): value is LocalMancala =>
   isRecord(value) &&
   isBoard(value.board) &&
   (value.turn === 0 || value.turn === 1) &&
-  (value.status === 'playing' || value.status === 'finished') &&
+  (value.status === 'playing' || value.status === 'finished' || value.status === 'timeout') &&
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
   (value.startedBy === 0 || value.startedBy === 1) &&
   Array.isArray(value.wins) &&
@@ -138,13 +147,19 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const [heldGame, setHeldGame] = useState<MancalaGame | null>(null)
   const game = heldGame ?? sharedGame
   const { busy, setBusy, saveError, persist } = useGameSave(['mancala', householdId], saveMancalaGame)
-  const [showAlerts, setShowAlerts] = useState(false)
+  const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  // How hard the computer plays (shared by both mini games).
+  const [difficulty, switchDifficulty] = useDifficulty()
+  // Whether the partner's phone is on the household presence channel.
+  const partnerOnline = usePartnerOnline()
   // The computer game lives on this device only, in localStorage.
   const [local, setLocal] = useState<LocalMancala | null>(() => loadLocalGame(localKey(householdId), isLocalMancala))
   // Turn alerts: the chime opt-in and the push opt-in, shared with Connect Four.
   const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
+  // Ticks once a second so the clocks count down between saves.
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const myPlayer: Player = mode === 'computer' ? 0 : game ? (game.player_one === me.id ? 0 : 1) : 0
   // What the board shows: the shared household game, or this device's game
@@ -157,6 +172,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         winner: local.winner,
         wins_one: local.wins[0],
         wins_two: local.wins[1],
+        timer: null,
       }
     : game
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
@@ -205,6 +221,17 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     )
   }
 
+  // A small bounce on a player's score number when a seed lands in their
+  // store, so the tally reacts as the store fills. The score columns sit
+  // beside the board, so the query starts at the board's parent row.
+  const pulseScore = (player: Player) => {
+    const el = boardRef.current?.parentElement?.querySelector<HTMLElement>(`[data-score-owner="${player}"]`)
+    el?.animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }],
+      { duration: 200 },
+    )
+  }
+
   // Animate the seeds of one move travelling around the board the way they
   // are sown by hand: one marble at a time, each hopping from the previous
   // slot to the next and landing before the next one leaves. When the move
@@ -219,6 +246,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       if (!to) continue
       await flySeed(from, to, 0)
       pulseSlot(slot, 0)
+      // A tick per landing marble, and a bounce on the store's score number
+      // whenever one of the marbles lands in the mover's store.
+      if (isC4SoundEnabled()) playSeedTick()
+      if (slot === storeOf(player)) pulseScore(player)
       from = to
     }
     if (sideEmpty(path.afterSow, player)) {
@@ -235,6 +266,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           }
         }
         await Promise.all(flights)
+        pulseScore(player)
       }
     }
   }
@@ -303,20 +335,37 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         : view.winner === null
           ? "It's a draw!"
           : `${rivalName} wins!`
-      : view.turn === myPlayer
-        ? 'Your turn'
-        : mode === 'computer'
-          ? 'Computer is moving…'
-          : `${rivalName}'s turn`
+      : view.status === 'timeout'
+        ? view.winner === myPlayer
+          ? `You win — ${rivalName} ran out of time!`
+          : `${rivalName} wins — you ran out of time!`
+        : view.turn === myPlayer
+          ? 'Your turn'
+          : mode === 'computer'
+            ? 'Computer is moving…'
+            : `${rivalName}'s turn`
+
+  // Seconds left on both clocks, or null when the game has no timer.
+  // timerRemaining only cares whether the game is still playing; Mancala's
+  // statuses map onto the clock's.
+  const clockStatus = (status: MancalaStatus): 'playing' | 'won' => (status === 'playing' ? 'playing' : 'won')
+  const remaining = view?.timer ? timerRemaining(view.timer, view.turn, clockStatus(view.status), nowMs) : null
+
+  // The clock can only be chosen at the start of a match: before the first
+  // seed is sown. Changing it mid-game would reset both clocks.
+  const boardPristine = view ? view.board.every((n, i) => n === (i === storeOf(0) || i === storeOf(1) ? 0 : SEEDS_PER_PIT)) : true
 
   // The score columns beside the board show both stores' totals.
   const scores: [number, number] = view ? mancalaScores(view.board) : [0, 0]
   const myScore = myPlayer === 0 ? scores[0] : scores[1]
   const theirScore = myPlayer === 0 ? scores[1] : scores[0]
 
-  // The shared end-of-game screen: shows whenever the game is over, with
-  // the final store totals on the card.
+  // The shared end-of-game screen: shows whenever the game is over, with the
+  // series tally on the card, like Connect Four (the store totals stay
+  // visible on the board behind it).
   const outcome = view ? gameOutcome(view.status !== 'playing', view.winner, myPlayer) : null
+  const mySeriesWins = view ? (myPlayer === 0 ? view.wins_one : view.wins_two) : 0
+  const theirSeriesWins = view ? (view.wins_one + view.wins_two) - mySeriesWins : 0
 
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
@@ -360,11 +409,47 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     saveLocalGame(localKey(householdId), next)
   }
 
-  // Switching mode closes the Alerts panel: it belongs to the partner game.
+  // Switching mode closes the Options panel: it belongs to the partner game.
   const changeMode = (next: GameMode) => {
     switchMode(next)
-    setShowAlerts(false)
+    setShowOptions(false)
   }
+
+  // Keep the clocks ticking while a timed game is in progress.
+  useEffect(() => {
+    if (!view || view.status !== 'playing' || !view.timer) return
+    const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
+    return () => window.clearInterval(id)
+  }, [view?.status, view?.timer])
+
+  const setTimer = async (minutes: number | null) => {
+    // Only at the start of a match: changing the clock mid-game resets it.
+    if (!game || busy || !boardPristine) return
+    const timer: GameTimer | null = minutes === null
+      ? null
+      : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
+    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+  }
+
+  // A clock that hits zero ends the game: the side to move loses on time.
+  // Only the partner game has a clock.
+  useEffect(() => {
+    if (mode !== 'partner' || !game || busy || game.status !== 'playing' || !game.timer) return
+    const left = timerRemaining(game.timer, game.turn, 'playing', nowMs)[game.turn]
+    if (left > 0) return
+    const times: [number, number] = [game.timer.times[0], game.timer.times[1]]
+    times[game.turn] = 0
+    void persist(
+      {
+        ...game,
+        status: 'timeout',
+        winner: other(game.turn),
+        timer: { ...game.timer, times, last: new Date().toISOString() },
+        updated_at: new Date().toISOString(),
+      },
+      'Could not record the timeout. Try again.',
+    )
+  }, [mode, game, busy, nowMs])
 
   // The computer's turn: think for a moment, sow with the same marble-by-
   // marble animation, then apply the move. The household game keeps running
@@ -377,11 +462,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       void runComputerMove()
     }, 650)
     return () => { cancelled = true; window.clearTimeout(id) }
-  }, [mode, local])
+  }, [mode, local, difficulty])
 
   const runComputerMove = async () => {
     if (!local) return
-    const pit = computerPit(local.board, 1)
+    const pit = computerPit(local.board, 1, difficulty)
     if (pit === null) return
     setBusy(true)
     try {
@@ -407,6 +492,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       wins_one: 0,
       wins_two: 0,
       last_move: null,
+      timer: null,
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not start the game. Try again.')
@@ -444,6 +530,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       wins_two: game.wins_two + (winner === 1 ? 1 : 0),
       // Record the move so the other phone can replay the sow animation.
       last_move: { pit, player: myPlayer },
+      // The mover's clock pays for the time this turn took.
+      timer: game.timer
+        ? {
+            ...game.timer,
+            times: timerRemaining(game.timer, myPlayer, 'playing', Date.now()),
+            last: new Date().toISOString(),
+          }
+        : null,
       updated_at: new Date().toISOString(),
     }
     const saved = await persist(next, 'Could not make that move. Try again.')
@@ -479,6 +573,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       turn: nextStarter,
       status: 'playing',
       winner: null,
+      // A new game starts both clocks fresh.
+      timer: game.timer
+        ? { seconds: game.timer.seconds, times: [game.timer.seconds, game.timer.seconds], last: new Date().toISOString() }
+        : null,
       // A reset clears the recorded move: there is nothing to replay.
       last_move: null,
       updated_at: new Date().toISOString(),
@@ -505,8 +603,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         {backButton}
-        {mode === 'partner' && game && (
-          <GameChip label="•••" ariaLabel="Options" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
+        {(mode === 'computer' || (mode === 'partner' && game)) && (
+          <GameChip label="•••" ariaLabel="Options" expanded={showOptions} onClick={() => { setShowOptions(!showOptions) }} />
         )}
         <GameChip
           label={mode === 'partner' ? 'vs Computer' : 'With partner'}
@@ -515,6 +613,27 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         <h1 className="ml-auto text-lg sm:text-2xl font-extrabold text-ink">Mancala</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
+
+      {showOptions && mode === 'computer' && (
+        <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4">
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-ink">Computer difficulty</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['chill', 'savy'] as const).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={difficulty === level}
+                  onClick={() => { switchDifficulty(level) }}
+                  className={`px-3 py-1.5 rounded-xl border text-sm font-bold shadow-card ${difficulty === level ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
+                  {level === 'chill' ? 'Chill' : 'Savy'}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted">Chill plays the friendly basics. Savy scores every move and plays to win.</p>
+          </div>
+        </div>
+      )}
 
       {!view ? (
         <div className="text-center space-y-3 pt-2">
@@ -561,9 +680,19 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                   )}
                   <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <p className="text-sm font-bold text-ink truncate">{name}</p>
-                    <p className="text-lg font-extrabold text-ink leading-none">
-                      {wins} <span className="text-xs font-semibold text-muted">wins</span>
-                    </p>
+                    <div className="flex items-baseline justify-between gap-1.5">
+                      <p className="text-lg font-extrabold text-ink leading-none">
+                        {wins} <span className="text-xs font-semibold text-muted">wins</span>
+                      </p>
+                      {remaining && (
+                        <p
+                          className={`text-sm font-extrabold tabular-nums leading-none ${active ? 'text-ink' : 'text-muted'} ${
+                            active && remaining[player] <= 20 ? 'c4-clock-low' : ''
+                          }`}>
+                          {formatClock(remaining[player])}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               )
@@ -579,7 +708,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           <div className="flex items-center justify-center gap-1.5">
             <div className="flex-1 min-w-0 text-center">
               <p className="text-xs font-semibold text-muted truncate">{me.display_name}</p>
-              <p className="text-2xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
+              <p data-score-owner={myPlayer} className="text-2xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
             </div>
             <div ref={boardRef} className="relative shrink-0 w-full max-w-44 mancala-board rounded-3xl p-2">
               <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
@@ -602,7 +731,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                           data-slot={myPit}
                           onClick={() => { void move(myPit) }}
                           aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
-                          className="aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default">
+                          className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
+                            myTurn && view.board[myPit] > 0 ? 'mancala-ready' : ''
+                          }`}>
                           <Seeds count={view.board[myPit]} />
                         </button>
                         <button
@@ -627,7 +758,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </div>
             <div className="flex-1 min-w-0 text-center">
               <p className="text-xs font-semibold text-muted truncate">{rivalName}</p>
-              <p className="text-2xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
+              <p data-score-owner={other(myPlayer)} className="text-2xl font-extrabold text-ink tabular-nums leading-none">{theirScore}</p>
             </div>
           </div>
 
@@ -641,28 +772,59 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </button>
           </div>
 
-          {showAlerts && (
-            <AlertsPanel
-              soundOn={soundOn}
-              pushEnabled={pushEnabled}
-              pushBusy={pushBusy}
-              pushNote={pushNote}
-              onToggleSound={toggleSound}
-              onTogglePush={() => { void togglePush() }}
-            />
+          {showOptions && mode === 'partner' && game && (
+            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Game clock</p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {TIMER_OPTIONS.map((minutes) => {
+                    const picked = game.timer === null ? minutes === null : game.timer.seconds === (minutes ?? 0) * 60
+                    return (
+                      <button
+                        key={String(minutes)}
+                        type="button"
+                        disabled={busy || !boardPristine}
+                        aria-pressed={picked}
+                        onClick={() => { void setTimer(minutes) }}
+                        className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
+                        {minutes === null ? 'Off' : `${minutes} min`}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-xs text-muted">
+                  {boardPristine
+                    ? "Each player's clock only runs on their turn. Run out of time and you lose."
+                    : "The clock is locked once the game starts. It can only be set before the first move."}
+                </p>
+              </div>
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-ink">Turn alerts</p>
+                <AlertsSection
+                  soundOn={soundOn}
+                  pushEnabled={pushEnabled}
+                  pushBusy={pushBusy}
+                  pushNote={pushNote}
+                  onToggleSound={toggleSound}
+                  onTogglePush={() => { void togglePush() }}
+                />
+              </div>
+            </div>
           )}
 
           {outcome && (
             <GameResult
               outcome={outcome}
               partnerName={rivalName}
-              detail={`${me.display_name} ${myScore} – ${theirScore} ${rivalName}`}
+              headline={view.status === 'timeout' ? statusText ?? undefined : undefined}
+              detail={tallyLine(me.display_name, mySeriesWins, theirSeriesWins, rivalName)}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />
           )}
         </>
       )}
+      {mode === 'partner' && partnerOnline === false && <PartnerOfflinePill name={rivalName} />}
     </div>
   )
 }

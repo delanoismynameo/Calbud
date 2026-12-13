@@ -51,3 +51,43 @@ describe('computerPit', () => {
     }
   })
 })
+
+describe('computerPit (savy)', () => {
+  it('ends the game when a move wins, over a move that merely plays on', () => {
+    // The sweep makes every game-ending move score the same, so what savy
+    // really spots is ending AT ALL. Pit 12 (1 seed) lands in store 13 and
+    // empties the computer's side: the game ends 6-5, a win. Pit 11 (1 seed)
+    // lands in pit 12 and the game rolls on. Both are single-seed sows with
+    // no extra turn, so chill picks randomly; savy takes the win, 12.
+    const board = boardWith({ 0: 3, 6: 5, 11: 1, 12: 1, 13: 5 })
+    for (let i = 0; i < 20; i++) {
+      expect(computerPit(board, 1, 'savy')).toBe(12)
+    }
+  })
+
+  it('prefers the sow that feeds its own store over a neutral one', () => {
+    // Pit 12 (2 seeds) puts one seed in store 13; pit 7 (1 seed) lands in
+    // pit 8 and feeds nobody. Neither buys an extra turn, so chill picks
+    // randomly; savy prefers the store move.
+    const board = boardWith({ 0: 1, 7: 1, 12: 2 })
+    for (let i = 0; i < 20; i++) {
+      expect(computerPit(board, 1, 'savy')).toBe(12)
+    }
+  })
+
+  it('still takes the extra turn when a move ends in its own store', () => {
+    // Pit 12 holds one seed: it lands in store 13, buying another turn.
+    const board = boardWith({ 0: 1, 7: 4, 12: 1 })
+    expect(computerPit(board, 1, 'savy')).toBe(12)
+  })
+
+  it('never plays the human side or an empty pit', () => {
+    const board = emptyMancalaBoard()
+    const mine = pitsOf(1)
+    for (let i = 0; i < 20; i++) {
+      const pit = computerPit(board, 1, 'savy')
+      if (pit === null) expect.fail('computer found no pit')
+      expect(mine).toContain(pit)
+    }
+  })
+})

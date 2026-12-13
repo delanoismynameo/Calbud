@@ -6,7 +6,9 @@
 
 export type Player = 0 | 1
 export type MancalaBoard = number[]
-export type MancalaStatus = 'playing' | 'finished'
+// 'timeout' is set by the screen when a chess-style clock hits zero: the side
+// to move loses on time (see Mancala.tsx).
+export type MancalaStatus = 'playing' | 'finished' | 'timeout'
 
 export const PITS_PER_SIDE = 6
 export const SEEDS_PER_PIT = 4

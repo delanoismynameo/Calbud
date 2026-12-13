@@ -62,3 +62,30 @@ describe('computerColumn', () => {
     }
   })
 })
+
+describe('computerColumn (savy)', () => {
+  it('still takes the win and still blocks', () => {
+    // Computer (1) has three across the bottom: columns 0-2, win at 3.
+    const win = boardWith([5, 0, 1], [5, 1, 1], [5, 2, 1])
+    expect(computerColumn(win, 1, 'savy')).toBe(3)
+    // Human (0) threatens column 3; the computer has no win of its own.
+    const block = boardWith([5, 0, 0], [5, 1, 0], [5, 2, 0], [3, 5, 1])
+    expect(computerColumn(block, 1, 'savy')).toBe(3)
+  })
+
+  it('grows its own line instead of playing the neutral middle', () => {
+    // Computer has two across the bottom (columns 0-1). Chill would drift to
+    // the middle; savy extends to column 2, making a three-in-a-row threat.
+    const board = boardWith([5, 0, 1], [5, 1, 1])
+    expect(computerColumn(board, 1, 'savy')).toBe(2)
+  })
+
+  it('plays near the middle on an empty board, like chill', () => {
+    const board = Array(ROWS * COLS).fill(null) as Board
+    for (let i = 0; i < 20; i++) {
+      const col = computerColumn(board, 1, 'savy')
+      if (col === null) expect.fail('computer found no column')
+      expect(Math.abs(col - 3)).toBeLessThanOrEqual(1)
+    }
+  })
+})

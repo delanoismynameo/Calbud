@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { GameOutcome } from './gameOutcome'
 
 // The end-of-game screen every mini game shares: one card over the board
@@ -12,7 +13,7 @@ interface Props {
   partnerName: string
   /** Replaces the default headline, e.g. a timeout reason. */
   headline?: string
-  /** A small line under the headline, e.g. the final score or series. */
+  /** A small line under the headline, e.g. the series tally. */
   detail?: string
   onPlayAgain: () => void
   busy?: boolean
@@ -30,13 +31,63 @@ function defaultHeadline(outcome: GameOutcome, partnerName: string): string {
   return `${partnerName} wins!`
 }
 
+// The eight sparkles of the win burst, each flung out at its own angle
+// (see .game-result-sparkle in index.css).
+type SparkleStyle = CSSProperties & Record<'--spark-angle', string>
+
 export default function GameResult({ outcome, partnerName, headline, detail, onPlayAgain, busy }: Props) {
   // "See the board" hides the card so the final position can be looked at;
-  // a new game unmounts this component, so it comes back next time.
+  // the floating Result pill brings it back. A new game unmounts this
+  // component, so the pill and the card both come back next time.
   const [dismissed, setDismissed] = useState(false)
-  if (dismissed) return null
+  const cardRef = useRef<HTMLDivElement>(null)
+  const playRef = useRef<HTMLButtonElement>(null)
+
+  // Focus "Play again" when the card appears or comes back, so a keyboard or
+  // screen-reader user lands on the main action right away.
+  useEffect(() => {
+    if (!dismissed) playRef.current?.focus()
+  }, [dismissed])
+
+  // While the card is open: Escape closes it (like "See the board") and Tab
+  // cycles inside the card instead of wandering to the page behind it.
+  useEffect(() => {
+    if (dismissed) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDismissed(true)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const card = cardRef.current
+      if (!card) return
+      const buttons = Array.from(card.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+      if (buttons.length === 0) return
+      const first = buttons[0]
+      const last = buttons[buttons.length - 1]
+      const active = document.activeElement
+      const inside = active instanceof HTMLElement && card.contains(active)
+      if (event.shiftKey ? active === first || !inside : active === last) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dismissed])
 
   const title = headline ?? defaultHeadline(outcome, partnerName)
+
+  if (dismissed) {
+    return (
+      <button
+        type="button"
+        onClick={() => { setDismissed(false) }}
+        className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-5 py-2 bg-game-accent text-white text-sm font-bold rounded-full shadow-card">
+        Result
+      </button>
+    )
+  }
 
   return (
     <div
@@ -45,14 +96,24 @@ export default function GameResult({ outcome, partnerName, headline, detail, onP
       aria-label={title}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
-        className={`game-result-pop w-full max-w-xs bg-card rounded-3xl shadow-card border border-line p-6 text-center space-y-2 ${
+        ref={cardRef}
+        className={`game-result-pop relative w-full max-w-xs bg-card rounded-3xl shadow-card border border-line p-6 text-center space-y-2 ${
           outcome === 'win' ? 'ring-2 ring-c4-gold' : ''
         }`}>
+        {outcome === 'win' && (
+          <span aria-hidden="true" className="absolute inset-0 pointer-events-none">
+            {Array.from({ length: 8 }, (_, i) => {
+              const style: SparkleStyle = { '--spark-angle': `${i * 45}deg` }
+              return <span key={i} className="game-result-sparkle" style={style} />
+            })}
+          </span>
+        )}
         <p aria-hidden="true" className="text-5xl leading-none">{FACE[outcome]}</p>
         <h2 className="text-2xl font-extrabold text-ink">{title}</h2>
         {detail && <p className="text-sm text-muted">{detail}</p>}
         <div className="pt-2 space-y-2">
           <button
+            ref={playRef}
             type="button"
             disabled={busy}
             onClick={onPlayAgain}

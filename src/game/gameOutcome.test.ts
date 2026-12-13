@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gameOutcome } from './gameOutcome'
+import { gameOutcome, tallyLine } from './gameOutcome'
 
 describe('gameOutcome', () => {
   it('returns null while the game is still playing', () => {
@@ -17,5 +17,15 @@ describe('gameOutcome', () => {
   it('maps a null winner to a draw', () => {
     expect(gameOutcome(true, null, 0)).toBe('draw')
     expect(gameOutcome(true, null, 1)).toBe('draw')
+  })
+})
+
+describe('tallyLine', () => {
+  it('puts each name beside their own number', () => {
+    expect(tallyLine('Alice', 3, 2, 'Bob')).toBe('Alice 3 – 2 Bob')
+  })
+
+  it('reads the same for a zero tally', () => {
+    expect(tallyLine('Alice', 0, 0, 'Bob')).toBe('Alice 0 – 0 Bob')
   })
 })

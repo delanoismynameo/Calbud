@@ -117,6 +117,25 @@ body {
   box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8), inset 0 0 0 2.5px var(--c-c4-gold), inset 0 0 8px var(--c-c4-gold);
 }
 
+/* Once a line wins, the discs that are not part of it fade back, so the
+   winning line reads first. */
+.c4-dim {
+  opacity: 0.5;
+}
+
+/* Under ~20 s left, the active clock flashes between red and muted so the
+   end of the game is coming. Reduced motion keeps it a steady red. */
+@keyframes c4-clock-low {
+  0%, 100% { color: var(--c-danger); }
+  50% { color: var(--c-muted); }
+}
+.c4-clock-low {
+  animation: c4-clock-low 0.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .c4-clock-low { animation: none; color: var(--c-danger); }
+}
+
 /* When the turn passes to you, the "Your turn" pill pulses twice with a gold
    ring, so the cue is noticeable even out of the corner of your eye. */
 @keyframes c4-turn-pulse {
@@ -145,6 +164,28 @@ body {
   .game-result-pop { animation: none; }
 }
 
+/* The win burst: eight gold sparkles flung out from the card's centre, once
+   when the card appears. Hidden entirely under reduced motion. */
+@keyframes game-result-sparkle {
+  0% { transform: rotate(var(--spark-angle, 0deg)) translateX(6px) scale(0.3); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: rotate(var(--spark-angle, 0deg)) translateX(110px) scale(1); opacity: 0; }
+}
+.game-result-sparkle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px;
+  border-radius: 9999px;
+  background: var(--c-c4-gold);
+  animation: game-result-sparkle 0.9s ease-out 0.15s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-result-sparkle { display: none; }
+}
+
 /* Mancala board: a warm wooden slab with a lit top edge, matching the app's
    cream-and-brown palette instead of Connect Four's navy plastic. */
 .mancala-board {
@@ -160,4 +201,11 @@ body {
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 45%),
     var(--c-c4-gold);
   box-shadow: inset 0 -1px 1.5px rgba(0, 0, 0, 0.35);
+}
+
+/* Your turn: the pits you can actually sow get a subtle gold ring, so it is
+   clear at a glance where a move can start. The ring replaces the pit's
+   inner shadow, so the carved depth stays. */
+.mancala-ready {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 2px var(--c-c4-gold);
 }

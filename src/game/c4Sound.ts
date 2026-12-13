@@ -69,3 +69,44 @@ export function playTurnChime(): void {
     osc.stop(at + 0.14)
   })
 }
+
+/** A short low thud for a disc landing (Connect Four). Same opt-in as the
+    chime; the caller checks it first. No-op if audio was never unlocked. */
+export function playDropThud(): void {
+  const audio = getAudio()
+  if (!audio || audio.state !== 'running') return
+  const start = audio.currentTime
+  // A triangle wave sliding from low-mid down to deep, fading fast: a
+  // wooden "tok" rather than a beep.
+  const osc = audio.createOscillator()
+  const gain = audio.createGain()
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(190, start)
+  osc.frequency.exponentialRampToValueAtTime(70, start + 0.09)
+  osc.connect(gain)
+  gain.connect(audio.destination)
+  gain.gain.setValueAtTime(0.0001, start)
+  gain.gain.exponentialRampToValueAtTime(0.25, start + 0.008)
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12)
+  osc.start(start)
+  osc.stop(start + 0.13)
+}
+
+/** A tiny tick for one marble landing (Mancala sow). Same opt-in as the
+    chime; the caller checks it first. No-op if audio was never unlocked. */
+export function playSeedTick(): void {
+  const audio = getAudio()
+  if (!audio || audio.state !== 'running') return
+  const start = audio.currentTime
+  const osc = audio.createOscillator()
+  const gain = audio.createGain()
+  osc.type = 'sine'
+  osc.frequency.value = 1150
+  osc.connect(gain)
+  gain.connect(audio.destination)
+  gain.gain.setValueAtTime(0.0001, start)
+  gain.gain.exponentialRampToValueAtTime(0.12, start + 0.004)
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.05)
+  osc.start(start)
+  osc.stop(start + 0.06)
+}

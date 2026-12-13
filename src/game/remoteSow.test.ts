@@ -29,6 +29,7 @@ function row(
     wins_one: 0,
     wins_two: 0,
     last_move: lastMove,
+    timer: null,
     updated_at: updatedAt,
   }
 }
