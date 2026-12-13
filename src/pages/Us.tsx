@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { useProfile } from '../household/useProfile'
 import { supabase } from '../lib/supabase'
@@ -24,6 +25,17 @@ import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
   const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | null>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  // The push deep link (#/us?game=connect4|mancala|hub) opens that screen
+  // right away. The param is dropped at once, so the same link works again
+  // and the address stays clean.
+  useEffect(() => {
+    const wanted = new URLSearchParams(location.search).get('game')
+    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'hub') return
+    setViewing(wanted === 'hub' ? 'minigames' : wanted)
+    navigate('/us', { replace: true })
+  }, [location.search, navigate])
   const { session } = useAuth()
   const { profile, household, partner } = useProfile()
   const { game: c4Game } = useConnect4Game(household?.id)

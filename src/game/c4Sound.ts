@@ -1,4 +1,5 @@
-// The "your turn" chime for Connect Four, plus this device's opt-in.
+// The mini games' sounds — the "your turn" chime, the drop thud, the seed
+// tick, the win/loss jingles — plus this device's opt-in.
 //
 // Browsers block audio until the page sees a user gesture, so the game calls
 // unlockAudio() from a tap (a disc drop or New game). iOS needs the
@@ -90,6 +91,55 @@ export function playDropThud(): void {
   gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12)
   osc.start(start)
   osc.stop(start + 0.13)
+}
+
+/** A short rising arpeggio for winning. Same opt-in as the chime; the
+    caller checks it first. No-op if audio was never unlocked. */
+export function playWinJingle(): void {
+  const audio = getAudio()
+  if (!audio || audio.state !== 'running') return
+  const start = audio.currentTime
+  // Three quick sine notes climbing C5-E5-G5, the last one held a little.
+  const notes = [523.25, 659.25, 783.99]
+  notes.forEach((freq, i) => {
+    const at = start + i * 0.12
+    const hold = i === notes.length - 1 ? 0.1 : 0
+    const osc = audio.createOscillator()
+    const gain = audio.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = freq
+    osc.connect(gain)
+    gain.connect(audio.destination)
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(0.16, at + 0.02)
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.12 + hold)
+    osc.start(at)
+    osc.stop(at + 0.14 + hold)
+  })
+}
+
+/** A gentle falling two-note for losing. Same opt-in as the chime; the
+    caller checks it first. No-op if audio was never unlocked. */
+export function playLoseTone(): void {
+  const audio = getAudio()
+  if (!audio || audio.state !== 'running') return
+  const start = audio.currentTime
+  // Two soft sine notes stepping down (G4 then E4), unhurried.
+  const notes = [392, 329.63]
+  notes.forEach((freq, i) => {
+    const at = start + i * 0.18
+    const osc = audio.createOscillator()
+    const gain = audio.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = freq
+    osc.connect(gain)
+    gain.connect(audio.destination)
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(0.14, at + 0.03)
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.16)
+    osc.start(at)
+    osc.stop(at + 0.18)
+  })
 }
 
 /** A tiny tick for one marble landing (Mancala sow). Same opt-in as the

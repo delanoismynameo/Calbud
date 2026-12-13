@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { GameOutcome } from './gameOutcome'
+import { isC4SoundEnabled, playLoseTone, playWinJingle } from './c4Sound'
 
 // The end-of-game screen every mini game shares: one card over the board
 // with the result, a Play again button, and a way to peek at the final
@@ -36,6 +37,15 @@ function defaultHeadline(outcome: GameOutcome, partnerName: string): string {
 type SparkleStyle = CSSProperties & Record<'--spark-angle', string>
 
 export default function GameResult({ outcome, partnerName, headline, detail, onPlayAgain, busy }: Props) {
+  // A short jingle when the card appears: an arpeggio on a win, a soft
+  // falling tone on a loss (nothing on a draw). Same opt-in as the game
+  // sounds; a gesture has usually unlocked audio by the time a game ends.
+  useEffect(() => {
+    if (!isC4SoundEnabled()) return
+    if (outcome === 'win') playWinJingle()
+    else if (outcome === 'loss') playLoseTone()
+  }, [outcome])
+
   // "See the board" hides the card so the final position can be looked at;
   // the floating Result pill brings it back. A new game unmounts this
   // component, so the pill and the card both come back next time.

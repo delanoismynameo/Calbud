@@ -113,10 +113,11 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
 - `Mancala.tsx`: Mancala (default). _Mancala (Kalah) against the other person in your household, sharing one row in Supabase like Connect Four, with the same turn cues: vibrate…_
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
+- `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
 - `c4Computer.ts` (tested): playableColumns, computerColumn. _The computer opponent for Connect Four, at two levels. "Chill" takes a win when it can, blocks the human's win when it must, and otherwise…_
-- `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playSeedTick. _The "your turn" chime for Connect Four, plus this device's opt-in. Browsers block audio until the page sees a user gesture, so the game…_
+- `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playWinJingle, playLoseTone, playSeedTick. _The mini games' sounds — the "your turn" chime, the drop thud, the seed tick, the win/loss jingles — plus this device's opt-in. Browsers…_
 - `connect4.ts` (tested): ROWS, COLS, CELLS, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove; types: Player, Cell, Board, GameStatus, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is 42 cells, row-major: index = row * COLS + col, row 0 is…_
-- `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: Connect4Game. _One shared game row per household: both players read and update the same row._
+- `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: C4LastMove, Connect4Game. _One shared game row per household: both players read and update the same row._
 - `difficulty.ts` (tested): DIFFICULTY_KEY, isDifficulty, useDifficulty; types: Difficulty. _How hard the computer plays. "Chill" plays the friendly basics; "savy" looks one move further (see c4Computer.ts and mancalaComputer.ts).…_
 - `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
 - `gameOutcome.ts` (tested): tallyLine, gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
@@ -269,3 +270,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261213000000_mancala.sql`
 - `20261213120000_mancala_last_move.sql`
 - `20261213200000_mancala_timer.sql`
+- `20261213300000_connect4_last_move.sql`

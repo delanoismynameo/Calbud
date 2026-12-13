@@ -17,7 +17,12 @@ self.addEventListener('push', (event) => {
       icon: 'icon-192.png',
       badge: 'icon-192.png',
       data: {
-        url: self.registration.scope, // the app lives under a base path, so ignore any absolute url sent
+        // A game nudge deep-links to its screen with a hash fragment
+        // ("#/us?game=connect4"), resolved against the app's base path. Any
+        // other payload opens the app at its base path.
+        url: typeof data.url === 'string' && data.url.startsWith('#')
+          ? data.url
+          : self.registration.scope,
       },
     }
 
@@ -31,11 +36,18 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If a window is already open, focus it
+      // If a window is already open at exactly this url, focus it
       for (const client of clientList) {
         if (client.url === url && 'focus' in client) {
           return client.focus()
         }
+      }
+      // Otherwise, a Calbud window may already be open somewhere else: send
+      // it to this url instead of opening a second copy of the app.
+      const open = clientList.find((client) => client.url.startsWith(self.registration.scope))
+      if (open) {
+        if ('navigate' in open && typeof open.navigate === 'function') void open.navigate(url)
+        return open.focus()
       }
       // If no window is open, open a new one
       if (self.clients.openWindow) {

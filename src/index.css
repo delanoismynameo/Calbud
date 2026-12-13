@@ -123,6 +123,17 @@ body {
   opacity: 0.5;
 }
 
+/* The disc that landed last: the light rim plus a brighter ring on the wood,
+   so the freshest move reads at a glance when you come back to a game that
+   moved while you were away. A near-white band rather than gold, because the
+   disc fills its pit and the ring lands on the board: gold on the light oak
+   measures ~1.1 (invisible), while this band measures 3.33 light / 9.46 dark
+   against the wood. Like .c4-win it re-lists the rim, because a box-shadow
+   replaces the whole property. */
+.c4-last {
+  box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8), 0 0 0 3px rgb(255, 251, 245);
+}
+
 /* Under ~20 s left, the active clock flashes between red and muted so the
    end of the game is coming. Reduced motion keeps it a steady red. */
 @keyframes c4-clock-low {
@@ -208,4 +219,12 @@ body {
    inner shadow, so the carved depth stays. */
 .mancala-ready {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 2px var(--c-c4-gold);
+}
+
+/* The pit sown last: a gold ring with a cream hairline inside it, so it
+   reads apart from the single gold "ready" ring on movable pits. Both bands
+   sit on the dark hole, where gold and cream keep their measured contrast.
+   Listed after .mancala-ready so it wins when a pit has both. */
+.mancala-last {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 2px var(--c-c4-gold), inset 0 0 0 4.5px rgba(255, 250, 245, 0.9);
 }

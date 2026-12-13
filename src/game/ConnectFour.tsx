@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
 import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
 import { computerColumn } from './c4Computer'
-import { notifyTurnPush, saveConnect4Game, type Connect4Game } from './connect4Api'
+import { notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
@@ -16,6 +16,7 @@ import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
+import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
 // Connect Four against the other person in your household. Both phones share
@@ -41,6 +42,8 @@ interface LocalC4 {
   winner: Player | null
   winLine: number[] | null
   startedBy: Player
+  // The column dropped last on this device, or null before the first drop.
+  lastMove: C4LastMove | null
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
 }
@@ -55,6 +58,8 @@ interface C4View {
   wins_one: number
   wins_two: number
   colors: DiscColors
+  // The drop that landed last, or null on a fresh game or a reset.
+  last_move: C4LastMove | null
   timer: GameTimer | null
 }
 
@@ -71,6 +76,12 @@ const isLocalC4 = (value: unknown): value is LocalC4 =>
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
   (value.winLine === null || Array.isArray(value.winLine)) &&
   (value.startedBy === 0 || value.startedBy === 1) &&
+  // Older saved games predate lastMove; anything missing counts as "no mark".
+  (value.lastMove === undefined ||
+    value.lastMove === null ||
+    (isRecord(value.lastMove) &&
+      typeof value.lastMove.col === 'number' &&
+      (value.lastMove.player === 0 || value.lastMove.player === 1))) &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
   value.wins.every((n) => typeof n === 'number')
@@ -113,9 +124,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         wins_one: local.wins[0],
         wins_two: local.wins[1],
         colors: {},
+        last_move: local.lastMove ?? null,
         timer: null,
       }
-    : game
+    : game && { ...game, last_move: game.last_move ?? null }
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
@@ -150,6 +162,20 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // The clock can only be chosen at the start of a match: before the first
   // disc lands. Changing it mid-game would reset both clocks.
   const boardEmpty = view ? view.cells.every((cell) => cell === null) : true
+
+  // The cell the last disc landed in, to wear a gold ring while the game
+  // runs: the freshest move to spot when you come back to a game that moved
+  // while you were away. Discs stack from the bottom, so the topmost disc in
+  // the recorded column is the one that landed.
+  const lastMove = view?.last_move ?? null
+  const lastDiscCell = (() => {
+    if (!view || !lastMove || view.status !== 'playing') return null
+    for (let r = ROWS - 1; r >= 0; r -= 1) {
+      const i = r * COLS + lastMove.col
+      if (view.cells[i] !== null) return i
+    }
+    return null
+  })()
 
   // Disc colors: a color picked in the game wins; otherwise the two people's
   // Calbud colors, or red/blue when those are too similar to tell apart.
@@ -217,9 +243,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
   // The computer game lives on this device only: apply one move to it and
   // remember it, so it survives a reload. Nothing here touches the shared row.
-  const setLocalMove = (outcome: MoveOutcome) => {
+  // The landed cell is the one disc that just appeared, so it can wear the
+  // last-move ring too.
+  const setLocalMove = (outcome: MoveOutcome, mover: Player) => {
     setLocal((prev) => {
       if (!prev) return prev
+      const landed = prev.cells.findIndex((cell, i) => cell === null && outcome.board[i] !== null)
       const next: LocalC4 = {
         ...prev,
         cells: outcome.board,
@@ -227,6 +256,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         status: outcome.status,
         winner: outcome.winner,
         winLine: outcome.winLine,
+        lastMove: landed >= 0 ? { col: landed % COLS, player: mover } : prev.lastMove,
         wins: [
           prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
           prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
@@ -245,6 +275,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       winner: null,
       winLine: null,
       startedBy: 0,
+      lastMove: null,
       wins: [0, 0],
     }
     setLocal(next)
@@ -267,7 +298,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       const col = computerColumn(local.cells, 1, difficulty)
       if (col === null) return
       const outcome = applyMove(local.cells, col, 1)
-      if (outcome) setLocalMove(outcome)
+      if (outcome) setLocalMove(outcome, 1)
     }, 650)
     return () => { cancelled = true; window.clearTimeout(id) }
   }, [mode, local, difficulty])
@@ -285,6 +316,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       wins_one: 0,
       wins_two: 0,
       colors: {},
+      last_move: null,
       timer: null,
       updated_at: new Date().toISOString(),
     }
@@ -299,7 +331,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const outcome = applyMove(view.cells, col, myPlayer)
     if (!outcome) return
     if (mode === 'computer') {
-      setLocalMove(outcome)
+      setLocalMove(outcome, myPlayer)
       return
     }
     if (!game) return
@@ -313,6 +345,8 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       win_line: outcome.winLine,
       wins_one: game.wins_one + (winner === 0 ? 1 : 0),
       wins_two: game.wins_two + (winner === 1 ? 1 : 0),
+      // Record the drop so both phones can ring the disc that landed.
+      last_move: { col, player: myPlayer },
       // The mover's clock pays for the time this turn took.
       timer: game.timer
         ? {
@@ -341,6 +375,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         winner: null,
         winLine: null,
         startedBy: nextStarter,
+        lastMove: null,
         wins: local.wins,
       }
       setLocal(next)
@@ -358,6 +393,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       status: 'playing',
       winner: null,
       win_line: null,
+      last_move: null,
       // A new game starts both clocks fresh.
       timer: game.timer
         ? { seconds: game.timer.seconds, times: [game.timer.seconds, game.timer.seconds], last: new Date().toISOString() }
@@ -376,6 +412,38 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
     await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+  }
+
+  // Resigning hands the game over: the opponent gets the win and the tally.
+  // Partner mode writes the shared row; the computer game stays on this
+  // device and the computer takes the win.
+  const resign = async () => {
+    setShowOptions(false)
+    if (mode === 'computer') {
+      if (!local || local.status !== 'playing') return
+      const next: LocalC4 = {
+        ...local,
+        status: 'won',
+        winner: 1,
+        wins: [local.wins[0], local.wins[1] + 1],
+      }
+      setLocal(next)
+      saveLocalGame(localKey(householdId), next)
+      return
+    }
+    if (!game || busy || game.status !== 'playing') return
+    const winner = other(myPlayer)
+    await persist(
+      {
+        ...game,
+        status: 'won',
+        winner,
+        wins_one: game.wins_one + (winner === 0 ? 1 : 0),
+        wins_two: game.wins_two + (winner === 1 ? 1 : 0),
+        updated_at: new Date().toISOString(),
+      },
+      'Could not record the resignation. Try again.',
+    )
   }
 
   // A clock that hits zero ends the game: the side to move loses on time.
@@ -450,6 +518,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </div>
             <p className="text-xs text-muted">Chill plays the friendly basics. Savy grows its own lines and plays to win.</p>
           </div>
+          {local && local.status === 'playing' && (
+            <div className="mt-4 space-y-2">
+              <p className="text-sm font-semibold text-ink">Give up</p>
+              <ResignButton rivalName={rivalName} disabled={busy} onResign={() => { void resign() }} />
+            </div>
+          )}
         </div>
       )}
 
@@ -570,7 +644,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${!inWinLine && lastDiscCell === i ? 'c4-last' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
                         style={discStyle}
                       />
                     )}
@@ -672,6 +746,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   onTogglePush={() => { void togglePush() }}
                 />
               </div>
+              {view.status === 'playing' && (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-ink">Give up</p>
+                  <ResignButton rivalName={rivalName} disabled={busy} onResign={() => { void resign() }} />
+                </div>
+              )}
             </div>
           )}
 

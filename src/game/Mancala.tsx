@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, SEEDS_PER_PIT, sideEmpty, storeOf, opponentStoreOf, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, SEEDS_PER_PIT, sideEmpty, storeOf, opponentStoreOf, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
 import { computerPit } from './mancalaComputer'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
@@ -18,6 +18,7 @@ import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
+import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
 // Mancala (Kalah) against the other person in your household, sharing one row
@@ -41,6 +42,8 @@ interface LocalMancala {
   status: MancalaStatus
   winner: Player | null
   startedBy: Player
+  // The pit sown last on this device, or null before the first move.
+  lastMove: LastMove | null
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
 }
@@ -53,6 +56,8 @@ interface MancalaView {
   winner: Player | null
   wins_one: number
   wins_two: number
+  // The move sown last, or null on a fresh game or a reset.
+  last_move: LastMove | null
   // Chess-style clock, or null when the game has none (computer games never do).
   timer: GameTimer | null
 }
@@ -69,6 +74,12 @@ const isLocalMancala = (value: unknown): value is LocalMancala =>
   (value.status === 'playing' || value.status === 'finished' || value.status === 'timeout') &&
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
   (value.startedBy === 0 || value.startedBy === 1) &&
+  // Older saved games predate lastMove; anything missing counts as "no mark".
+  (value.lastMove === undefined ||
+    value.lastMove === null ||
+    (isRecord(value.lastMove) &&
+      typeof value.lastMove.pit === 'number' &&
+      (value.lastMove.player === 0 || value.lastMove.player === 1))) &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
   value.wins.every((n) => typeof n === 'number')
@@ -172,9 +183,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         winner: local.winner,
         wins_one: local.wins[0],
         wins_two: local.wins[1],
+        last_move: local.lastMove ?? null,
         timer: null,
       }
-    : game
+    : game && { ...game, last_move: game.last_move ?? null }
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
@@ -376,8 +388,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const [pulsing, clearPulse] = useTurnCue(view?.turn ?? null, myPlayer, view?.status === 'playing', isReplayRunning)
 
   // This device's game against the computer: apply one move and remember it,
-  // so it survives a reload. Nothing here touches the shared row.
-  const setLocalOutcome = (outcome: MoveOutcome) => {
+  // so it survives a reload. Nothing here touches the shared row. The sown
+  // pit is recorded too, so it can wear the last-move ring.
+  const setLocalOutcome = (outcome: MoveOutcome, pit: number, player: Player) => {
     setLocal((prev) => {
       if (!prev) return prev
       const next: LocalMancala = {
@@ -386,6 +399,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         turn: outcome.nextTurn,
         status: outcome.status,
         winner: outcome.winner,
+        lastMove: { pit, player },
         wins: [
           prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
           prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
@@ -403,6 +417,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       status: 'playing',
       winner: null,
       startedBy: 0,
+      lastMove: null,
       wins: [0, 0],
     }
     setLocal(next)
@@ -429,6 +444,38 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
     await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+  }
+
+  // Resigning hands the game over: the opponent gets the win and the tally.
+  // Partner mode writes the shared row; the computer game stays on this
+  // device and the computer takes the win.
+  const resign = async () => {
+    setShowOptions(false)
+    if (mode === 'computer') {
+      if (!local || local.status !== 'playing') return
+      const next: LocalMancala = {
+        ...local,
+        status: 'finished',
+        winner: 1,
+        wins: [local.wins[0], local.wins[1] + 1],
+      }
+      setLocal(next)
+      saveLocalGame(localKey(householdId), next)
+      return
+    }
+    if (!game || busy || game.status !== 'playing') return
+    const winner = other(myPlayer)
+    await persist(
+      {
+        ...game,
+        status: 'finished',
+        winner,
+        wins_one: game.wins_one + (winner === 0 ? 1 : 0),
+        wins_two: game.wins_two + (winner === 1 ? 1 : 0),
+        updated_at: new Date().toISOString(),
+      },
+      'Could not record the resignation. Try again.',
+    )
   }
 
   // A clock that hits zero ends the game: the side to move loses on time.
@@ -474,7 +521,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         await animateMove(local.board, pit, 1)
       }
       const outcome = applyMancalaMove(local.board, pit, 1)
-      if (outcome) setLocalOutcome(outcome)
+      if (outcome) setLocalOutcome(outcome, pit, 1)
     } finally {
       setBusy(false)
     }
@@ -515,7 +562,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       }
     }
     if (mode === 'computer') {
-      setLocalOutcome(outcome)
+      setLocalOutcome(outcome, pit, myPlayer)
       return
     }
     if (!game) return
@@ -557,6 +604,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         status: 'playing',
         winner: null,
         startedBy: nextStarter,
+        lastMove: null,
         wins: local.wins,
       }
       setLocal(next)
@@ -632,6 +680,12 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </div>
             <p className="text-xs text-muted">Chill plays the friendly basics. Savy scores every move and plays to win.</p>
           </div>
+          {local && local.status === 'playing' && (
+            <div className="mt-4 space-y-2">
+              <p className="text-sm font-semibold text-ink">Give up</p>
+              <ResignButton rivalName={rivalName} disabled={busy} onResign={() => { void resign() }} />
+            </div>
+          )}
         </div>
       )}
 
@@ -733,7 +787,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                           aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
                           className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
                             myTurn && view.board[myPit] > 0 ? 'mancala-ready' : ''
-                          }`}>
+                          } ${view.status === 'playing' && view.last_move?.pit === myPit ? 'mancala-last' : ''}`}>
                           <Seeds count={view.board[myPit]} />
                         </button>
                         <button
@@ -741,7 +795,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                           disabled
                           data-slot={theirPit}
                           aria-label={`${rivalName}'s pit: ${view.board[theirPit]} seeds`}
-                          className="aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default">
+                          className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default ${
+                            view.status === 'playing' && view.last_move?.pit === theirPit ? 'mancala-last' : ''
+                          }`}>
                           <Seeds count={view.board[theirPit]} />
                         </button>
                       </Fragment>
@@ -809,6 +865,12 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                   onTogglePush={() => { void togglePush() }}
                 />
               </div>
+              {view.status === 'playing' && (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-ink">Give up</p>
+                  <ResignButton rivalName={rivalName} disabled={busy} onResign={() => { void resign() }} />
+                </div>
+              )}
             </div>
           )}
 

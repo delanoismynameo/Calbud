@@ -3,6 +3,15 @@ import { supabaseKey, supabaseUrl } from '../lib/env'
 import type { Board, DiscColors, GameStatus, GameTimer, Player } from './connect4'
 
 // One shared game row per household: both players read and update the same row.
+
+// The mover's last drop: the column it went into and who dropped it. The
+// screen rings the disc that landed there (.c4-last), so a game that moved
+// while you were away shows its freshest move at a glance.
+export interface C4LastMove {
+  col: number
+  player: Player
+}
+
 export interface Connect4Game {
   household_id: string
   player_one: string
@@ -15,6 +24,8 @@ export interface Connect4Game {
   wins_one: number
   wins_two: number
   colors: DiscColors
+  // The mover's last drop, or null on a fresh game or a reset.
+  last_move: C4LastMove | null
   // Chess-style clock, or null when the game has none.
   timer: GameTimer | null
   updated_at: string

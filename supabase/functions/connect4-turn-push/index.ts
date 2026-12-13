@@ -68,20 +68,24 @@ Deno.serve(async (req) => {
     .select('player_one, turn, status')
     .eq('household_id', householdId)
     .maybeSingle()
-  const game = gameData as GameRow | null
-  if (!game) return reply(404, { error: 'No game for this household' })
+  const active = gameData as GameRow | null
+  if (!active) return reply(404, { error: 'No game for this household' })
 
   // Only a member of the household may trigger it.
-  const { data: memberRows } = await admin.from('profiles').select('id').eq('household_id', householdId)
-  const memberIds: string[] = (memberRows ?? []).map((m: { id: string }) => m.id)
+  const { data: memberRows } = await admin.from('profiles').select('id, display_name').eq('household_id', householdId)
+  const members = (memberRows ?? []) as { id: string; display_name: string | null }[]
+  const memberIds: string[] = members.map((m) => m.id)
   if (!memberIds.includes(user.id)) return reply(403, { error: 'Not in this household' })
+  // The mover's name goes in the body, so the nudge reads "Alex moved — your
+  // turn!" instead of a bare "It's your turn!".
+  const moverName = members.find((m) => m.id === user.id)?.display_name || 'Your partner'
 
   // The opponent is the other player; work out which turn index they hold.
-  const isPlayerOne = user.id === game.player_one
-  const opponentId = isPlayerOne ? memberIds.find((id) => id !== user.id) : game.player_one
+  const isPlayerOne = user.id === active.player_one
+  const opponentId = isPlayerOne ? memberIds.find((id) => id !== user.id) : active.player_one
   if (!opponentId) return reply(400, { error: 'No opponent in this household' })
   const opponentTurn = isPlayerOne ? 1 : 0
-  if (game.status !== 'playing' || game.turn !== opponentTurn) return reply(200, { sent: false })
+  if (active.status !== 'playing' || active.turn !== opponentTurn) return reply(200, { sent: false })
 
   // Only send when the opponent opted in to mini game turn pushes (the same
   // connect4_push flag covers every game).
@@ -96,7 +100,14 @@ Deno.serve(async (req) => {
   try {
     await webpush.sendNotification(
       subscription,
-      JSON.stringify({ title: gameName, body: "It's your turn!" }),
+      JSON.stringify({
+        title: gameName,
+        body: `${moverName} moved — your turn!`,
+        // Deep link: the service worker opens this fragment inside the app
+        // (it lives under a base path, so a relative fragment is the only
+        // portability-safe choice).
+        data: { url: `#/us?game=${game}` },
+      }),
       { TTL: 3600 },
     )
     return reply(200, { sent: true })
