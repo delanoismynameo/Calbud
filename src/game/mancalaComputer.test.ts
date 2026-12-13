@@ -146,11 +146,13 @@ describe('computerPit on the zigzag board', () => {
   })
 
   it('takes the extra turn through its own store', () => {
-    // Pit 6 (top of section 2) sows 7, 8, 9 and lands in store 10: the only
-    // move that buys another turn on the opening board.
+    // Column 2's third pit (sowing offset 2) holds a single seed: it lands in
+    // that column's mid-column store slot, the only move that buys another
+    // turn here.
     const board = emptyMancalaBoard('zigzag')
-    expect(computerPit(board, 1, 'chill', 'zigzag')).toBe(6)
-    expect(computerPit(board, 1, 'savy', 'zigzag')).toBe(6)
+    board[9] = 1
+    expect(computerPit(board, 1, 'chill', 'zigzag')).toBe(9)
+    expect(computerPit(board, 1, 'savy', 'zigzag')).toBe(9)
   })
 
   it('plays on from a mid-game zigzag board', () => {

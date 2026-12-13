@@ -6,14 +6,20 @@
 // extra turn is a bonus, and a game-ending move is scored by the final
 // margin. Kept apart from the screen so it can be tested.
 
-import { applyMancalaMove, opponentStoreOf, pitsOf, storeOf, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
+import { applyMancalaMove, other, pitsOf, storeSlotsOf, type MancalaBoard, type MancalaStatus, type Player } from './mancalaRules'
 import type { BoardSize } from './boardSize'
 import type { Difficulty } from './difficulty'
 
+// The seeds in a player's store: the single store on the classic boards, the
+// sum of the two mid-column slots on the zigzag boards.
+function storeTotal(board: MancalaBoard, player: Player, size?: BoardSize): number {
+  return storeSlotsOf(board, player, size).reduce((sum, i) => sum + board[i], 0)
+}
+
 // Savy: the score of one sow from the computer's point of view.
 function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player, extraTurn: boolean, status: MancalaStatus, winner: Player | null, size?: BoardSize): number {
-  const mine = outcomeBoard[storeOf(board, computer, size)] - board[storeOf(board, computer, size)]
-  const theirs = outcomeBoard[opponentStoreOf(board, computer, size)] - board[opponentStoreOf(board, computer, size)]
+  const mine = storeTotal(outcomeBoard, computer, size) - storeTotal(board, computer, size)
+  const theirs = storeTotal(outcomeBoard, other(computer), size) - storeTotal(board, other(computer), size)
   let score = mine - theirs
   if (extraTurn) score += 2
   if (status === 'finished') {

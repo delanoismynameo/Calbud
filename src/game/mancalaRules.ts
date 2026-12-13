@@ -8,12 +8,14 @@
 // lengths: a zigzag game carries its size on the shared row (board_size) and
 // every function takes that size explicitly.
 //
-// The zigzag board has four sections of `pits / 2` pits (3 standard, 4
-// super). In ring order: section 1 (player one's, sown top to bottom),
-// player one's store, section 2 (player two's, sown bottom to top), section 3
-// (player one's, top to bottom), player two's store, section 4 (player
-// two's, bottom to top), then the loop wraps. Sowing runs in index order and
-// skips the opponent's store, so a lap never feeds the other side's store.
+// The zigzag board has four COLUMNS of `pits` pits (6 standard, 8 super) with
+// the store slot in the MIDDLE of each column, after half the pits: 4 * 7 =
+// 28 slots standard, 4 * 9 = 36 super. Player one owns the 1st and 3rd
+// columns (sown top to bottom), player two the 2nd and 4th (bottom to top).
+// Each player's store is the PAIR of mid-column slots under their own
+// columns, so a sow out of either of your columns feeds your store. Sowing
+// runs in index order and skips the opponent's store slots, so a lap never
+// feeds the other side's store.
 
 import { isBoardSize, isZigzagSize, type BoardSize } from './boardSize'
 
@@ -37,6 +39,17 @@ export interface MancalaConfig {
   seeds: number
 }
 
+// The zigzag boards: four columns of `pits` pits with a store slot in the
+// middle of each column, so 4 * (pits + 1) slots in total.
+export const ZIGZAG_COLUMNS = 4
+
+// How many slots a board of this size has.
+export function slotsForSize(size: BoardSize): number {
+  const { pits } = mancalaConfig([], size)
+  if (isZigzagSize(size)) return ZIGZAG_COLUMNS * (pits + 1)
+  return pits === SUPER_PITS_PER_SIDE ? SUPER_MANCALA_SLOTS : MANCALA_SLOTS
+}
+
 // The board's layout: pits a side and seeds per pit. Without a size it reads
 // the classic layout from the board's own length; a zigzag board shares those
 // lengths, so zigzag callers must pass the size from the game row.
@@ -48,7 +61,10 @@ export function mancalaConfig(board: MancalaBoard, size?: BoardSize): MancalaCon
 }
 
 export function sizeOfBoard(board: MancalaBoard): BoardSize {
-  return board.length === SUPER_MANCALA_SLOTS ? 'super' : 'standard'
+  if (board.length === SUPER_MANCALA_SLOTS) return 'super'
+  if (board.length === ZIGZAG_COLUMNS * (SUPER_PITS_PER_SIDE + 1)) return 'zigzagSuper'
+  if (board.length === ZIGZAG_COLUMNS * (PITS_PER_SIDE + 1)) return 'zigzag'
+  return 'standard'
 }
 
 // The size a shared game row plays under: the board_size column when it holds
@@ -71,23 +87,32 @@ export function pitsOf(board: MancalaBoard, player: Player, size?: BoardSize): n
       ? Array.from({ length: pits }, (_, i) => i)
       : Array.from({ length: pits }, (_, i) => pits + 1 + i)
   }
-  // Zigzag: player one owns sections 1 and 3, player two sections 2 and 4.
-  const k = config.pits / 2
-  const ranges = player === 0
-    ? [[0, k - 1], [2 * k + 1, 3 * k]]
-    : [[k + 1, 2 * k], [3 * k + 2, 4 * k + 1]]
-  return ranges.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i))
+  // Zigzag: player one owns columns 1 and 3, player two columns 2 and 4.
+  // Each column is `pits + 1` slots in sowing order with the store slot in
+  // the middle; the pits are the rest.
+  const p = config.pits
+  const cols = player === 0 ? [0, 2] : [1, 3]
+  return cols.flatMap((c) => {
+    const base = c * (p + 1)
+    return Array.from({ length: p + 1 }, (_, i) => base + i).filter((slot) => slot !== base + p / 2)
+  })
 }
 
-// The store each player owns; the opponent's is the other one.
+// Every store slot a player owns: the single store on the classic boards,
+// the pair of mid-column slots under their own two columns on the zigzag.
+export function storeSlotsOf(board: MancalaBoard, player: Player, size?: BoardSize): number[] {
+  if (!isZigzagSize(size ?? sizeOfBoard(board))) return [storeOf(board, player, size)]
+  const p = mancalaConfig(board, size).pits
+  return (player === 0 ? [0, 2] : [1, 3]).map((c) => c * (p + 1) + p / 2)
+}
+
+// The store each player owns; the opponent's is the other one. On the zigzag
+// boards this is the first of the player's two store slots.
 export function storeOf(board: MancalaBoard, player: Player, size?: BoardSize): number {
   if (!isZigzagSize(size ?? sizeOfBoard(board))) {
     return player === 0 ? mancalaConfig(board, size).pits : board.length - 1
   }
-  // Zigzag stores: player one's sits after section 1, player two's after
-  // section 3.
-  const k = mancalaConfig(board, size).pits / 2
-  return player === 0 ? k : 3 * k + 1
+  return storeSlotsOf(board, player, size)[0]
 }
 
 export function opponentStoreOf(board: MancalaBoard, player: Player, size?: BoardSize): number {
@@ -96,13 +121,17 @@ export function opponentStoreOf(board: MancalaBoard, player: Player, size?: Boar
 
 export function emptyMancalaBoard(size: BoardSize = 'standard'): MancalaBoard {
   const config = mancalaConfig([], size)
-  const board = Array<number>(config.pits === SUPER_PITS_PER_SIDE ? SUPER_MANCALA_SLOTS : MANCALA_SLOTS).fill(0)
+  const board = Array<number>(slotsForSize(size)).fill(0)
   if (isZigzagSize(size)) {
-    // Every pit of every section is filled; the two store slots stay empty.
-    const k = config.pits / 2
-    for (let i = 0; i < board.length; i++) {
-      if (i === k || i === 3 * k + 1) continue
-      board[i] = config.seeds
+    // Every pit of every column is filled; the mid-column store slots stay
+    // empty.
+    const p = config.pits
+    for (let c = 0; c < ZIGZAG_COLUMNS; c++) {
+      const base = c * (p + 1)
+      for (let v = 0; v <= p; v++) {
+        if (v === p / 2) continue
+        board[base + v] = config.seeds
+      }
     }
     return board
   }
@@ -139,15 +168,18 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
   next[pit] = 0
   let cursor = pit
   let remaining = seeds
-  // Whether the FINAL seed landed in the mover's store (extra turn).
+  const mine = storeSlotsOf(board, player, size)
+  const theirs = storeSlotsOf(board, other(player), size)
+  // Whether the FINAL seed landed in one of the mover's store slots (extra
+  // turn).
   let lastInStore = false
   while (remaining > 0) {
     cursor = (cursor + 1) % slots
     // The opponent's store never receives a seed.
-    if (cursor === opponentStoreOf(board, player, size)) continue
+    if (theirs.includes(cursor)) continue
     next[cursor] += 1
     remaining -= 1
-    lastInStore = cursor === storeOf(board, player, size)
+    lastInStore = mine.includes(cursor)
   }
 
   let status: MancalaStatus = 'playing'
@@ -161,11 +193,11 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
         leftover += next[i]
         next[i] = 0
       }
-      next[storeOf(board, p, size)] += leftover
+      next[storeSlotsOf(board, p, size)[0]] += leftover
     }
     status = 'finished'
-    const s0 = next[storeOf(board, 0, size)]
-    const s1 = next[storeOf(board, 1, size)]
+    const s0 = mancalaScores(next, size)[0]
+    const s1 = mancalaScores(next, size)[1]
     winner = s0 > s1 ? 0 : s1 > s0 ? 1 : null
   }
 
@@ -178,9 +210,12 @@ export function applyMancalaMove(board: MancalaBoard, pit: number, player: Playe
   }
 }
 
-// The score line for the screen: both stores, player one first.
+// The score line for the screen: both stores, player one first. A zigzag
+// store is the sum of the player's two mid-column slots.
 export function mancalaScores(board: MancalaBoard, size?: BoardSize): [number, number] {
-  return [board[storeOf(board, 0, size)], board[storeOf(board, 1, size)]]
+  const total = (player: Player): number =>
+    storeSlotsOf(board, player, size).reduce((sum, i) => sum + board[i], 0)
+  return [total(0), total(1)]
 }
 
 // What the mover records on the shared row for its last move, so the other
@@ -232,12 +267,13 @@ export function mancalaSowPath(board: MancalaBoard, pit: number, player: Player,
 
   const afterSow = [...board]
   afterSow[pit] = 0
+  const theirs = storeSlotsOf(board, other(player), size)
   const slots: number[] = []
   let cursor = pit
   let remaining = seeds
   while (remaining > 0) {
     cursor = (cursor + 1) % board.length
-    if (cursor === opponentStoreOf(board, player, size)) continue
+    if (theirs.includes(cursor)) continue
     afterSow[cursor] += 1
     slots.push(cursor)
     remaining -= 1

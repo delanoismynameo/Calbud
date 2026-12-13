@@ -136,9 +136,12 @@ describe('zigzag rows', () => {
       board_size: 'zigzag' as const,
     }
     expect(moveMatchesBase(base, game)).toBe(true)
-    // The same two rows read as a classic board sow differently (pit 2's
-    // seeds run along the classic row instead of through the store), so the
-    // match fails and the screen shows the row without animating on it.
-    expect(moveMatchesBase({ ...base, board_size: null }, { ...game, board_size: null })).toBe(false)
+    // The slot count alone identifies the layout: a 28-slot row read without
+    // board_size still replays as a zigzag sow, so the match holds.
+    expect(moveMatchesBase({ ...base, board_size: null }, { ...game, board_size: null })).toBe(true)
+    // A row whose board does not derive from the base (one seed added) does
+    // not match, so the screen shows it without animating.
+    const tampered = { ...game, board: out.board.map((n, i) => (i === 5 ? n + 1 : n)) }
+    expect(moveMatchesBase(base, tampered)).toBe(false)
   })
 })
