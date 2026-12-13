@@ -55,7 +55,7 @@ const isMode = (value: unknown): value is Mode => value === 'partner' || value =
 const isBoard = (value: unknown): value is MancalaBoard =>
   Array.isArray(value) &&
   value.length === MANCALA_SLOTS &&
-  value.every((n) => typeof n === 'number')
+  value.every((n) => Number.isInteger(n) && n >= 0 && n <= 48)
 
 const isLocalMancala = (value: unknown): value is LocalMancala =>
   isRecord(value) &&
