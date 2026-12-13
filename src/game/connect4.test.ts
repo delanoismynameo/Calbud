@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, lastLandedCell, other, shouldBuzz, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, shouldBuzz, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -318,5 +318,82 @@ describe('super board (10 x 8)', () => {
     board[7 * 10 + 5] = 0
     expect(lastLandedCell(board, 5)).toBe(75)
     expect(lastLandedCell(board, 6)).toBeNull()
+  })
+})
+
+describe('win length (connect less / connect more)', () => {
+  it('isWinLength accepts 3, 4 and 5 only', () => {
+    expect(isWinLength(3)).toBe(true)
+    expect(isWinLength(4)).toBe(true)
+    expect(isWinLength(5)).toBe(true)
+    expect(isWinLength(2)).toBe(false)
+    expect(isWinLength(6)).toBe(false)
+    expect(isWinLength('4')).toBe(false)
+    expect(isWinLength(null)).toBe(false)
+  })
+
+  it('wins with three in a row when the rule is 3', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 0)
+    board = play(board, 2, 0)
+    const out = applyMove(board, 3, 0, 3)!
+    expect(out.status).toBe('won')
+    expect(out.winner).toBe(0)
+    // The run is the three equal cells around the drop: columns 1-3.
+    expect(out.winLine).toEqual([5 * COLS + 1, 5 * COLS + 2, 5 * COLS + 3])
+  })
+
+  it('does not win with three in a row under the classic rule of 4', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 0)
+    board = play(board, 2, 0)
+    const out = applyMove(board, 3, 0)!
+    expect(out.status).toBe('playing')
+    expect(out.winLine).toBeNull()
+  })
+
+  it('does not win with four in a row when the rule is 5', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 0)
+    board = play(board, 2, 0)
+    board = play(board, 3, 0)
+    const out = applyMove(board, 4, 0, 5)!
+    expect(out.status).toBe('playing')
+    expect(out.winLine).toBeNull()
+  })
+
+  it('wins with five across the bottom when the rule is 5', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 0)
+    board = play(board, 2, 0)
+    board = play(board, 3, 0)
+    board = play(board, 4, 0)
+    const out = applyMove(board, 5, 0, 5)!
+    expect(out.status).toBe('won')
+    expect(out.winLine).toEqual([5 * COLS + 1, 5 * COLS + 2, 5 * COLS + 3, 5 * COLS + 4, 5 * COLS + 5])
+  })
+
+  it('wins with a vertical three when the rule is 3', () => {
+    const board = emptyBoard()
+    board[3 * COLS + 2] = 1
+    board[4 * COLS + 2] = 1
+    const out = applyMove(board, 2, 1, 3)!
+    expect(out.status).toBe('won')
+    expect(out.winLine).toEqual([3 * COLS + 2, 4 * COLS + 2, 5 * COLS + 2])
+  })
+
+  it('findWinLine honors the win length', () => {
+    let board = emptyBoard()
+    board = play(board, 0, 1)
+    board = play(board, 1, 1)
+    board = play(board, 2, 1)
+    // Three equal cells: a win at length 3, not at the classic 4.
+    expect(findWinLine(board, 5, 1, 3)).not.toBeNull()
+    expect(findWinLine(board, 5, 1)).toBeNull()
+    expect(findWinLine(board, 5, 1, 4)).toBeNull()
   })
 })

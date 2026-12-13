@@ -37,6 +37,17 @@ export type Cell = Player | null
 export type Board = Cell[]
 export type GameStatus = 'playing' | 'won' | 'draw' | 'timeout'
 
+// How many in a row win the game: 3 ("connect less"), 4 (classic Connect
+// Four) or 5 ("connect more"). Picked before the game starts: a shared game
+// stores it on its row (win_length), a computer game remembers the device's
+// pick (see winLength.ts). Anything missing counts as 4.
+export type WinLength = 3 | 4 | 5
+export const WIN_LENGTHS = [3, 4, 5] as const
+export const DEFAULT_WIN_LENGTH: WinLength = 4
+
+export const isWinLength = (value: unknown): value is WinLength =>
+  value === 3 || value === 4 || value === 5
+
 export interface MoveOutcome {
   board: Board
   nextTurn: Player
@@ -156,9 +167,10 @@ export function isBoardFull(board: Board): boolean {
   return board.every((c) => c !== null)
 }
 
-// Every run of 4+ equal cells through (row, col), or null. Only the run that
-// holds the last move matters after a drop, but a full scan is handy in tests.
-export function findWinLine(board: Board, row: number, col: number): number[] | null {
+// Every run reaching the win length through (row, col), or null. Only the
+// run that holds the last move matters after a drop, but a full scan is
+// handy in tests. winLength defaults to the classic 4.
+export function findWinLine(board: Board, row: number, col: number, winLength: number = DEFAULT_WIN_LENGTH): number[] | null {
   const { rows, cols } = dimsFor(board)
   const player = board[row * cols + col]
   if (player === null) return null
@@ -180,13 +192,14 @@ export function findWinLine(board: Board, row: number, col: number): number[] | 
         c += dc * sign
       }
     }
-    if (line.length >= 4) return line
+    if (line.length >= winLength) return line
   }
   return null
 }
 
-// Drop a disc for `player` in `col`. Null when the column is full.
-export function applyMove(board: Board, col: number, player: Player): MoveOutcome | null {
+// Drop a disc for `player` in `col`. Null when the column is full. winLength
+// is how many in a row win; it defaults to the classic 4.
+export function applyMove(board: Board, col: number, player: Player, winLength: number = DEFAULT_WIN_LENGTH): MoveOutcome | null {
   const { rows, cols } = dimsFor(board)
   if (col < 0 || col >= cols) return null
   let row = -1
@@ -199,7 +212,7 @@ export function applyMove(board: Board, col: number, player: Player): MoveOutcom
   if (row < 0) return null
   const next = [...board]
   next[row * cols + col] = player
-  const winLine = findWinLine(next, row, col)
+  const winLine = findWinLine(next, row, col, winLength)
   const status: GameStatus = winLine ? 'won' : isBoardFull(next) ? 'draw' : 'playing'
   return {
     board: next,

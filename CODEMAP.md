@@ -115,10 +115,11 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `Mancala.tsx`: Mancala (default). _Mancala (Kalah) against the other person in your household, sharing one row in Supabase like Connect Four, with the same turn cues: vibrate…_
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
+- `WinLengthPicker.tsx`: WinLengthPicker. _The 3 / 4 / 5 "in a row" buttons Connect Four offers on the start screen and in the Options card, so a game can be "connect less" (3) or…_
 - `boardSize.ts`: isBoardSize, loadBoardSize, saveBoardSize; types: BoardSize. _The board size a device starts new games with: 'standard' (Connect Four 7 x 6, Mancala 6 pits with 4 seeds) or 'super' (Connect Four 10 x…_
 - `c4Computer.ts` (tested): playableColumns, computerColumn. _The computer opponent for Connect Four, at two levels. "Chill" takes a win when it can, blocks the human's win when it must, and otherwise…_
 - `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playWinJingle, playLoseTone, playSeedTick. _The mini games' sounds — the "your turn" chime, the drop thud, the seed tick, the win/loss jingles — plus this device's opt-in. Browsers…_
-- `connect4.ts` (tested): ROWS, COLS, CELLS, SUPER_ROWS, SUPER_COLS, SUPER_CELLS, dimsFor, sizeOfCells, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove, lastLandedCell; types: BoardDims, Player, Cell, Board, GameStatus, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is row-major: index = row * cols + col, row 0 is the top. A…_
+- `connect4.ts` (tested): ROWS, COLS, CELLS, SUPER_ROWS, SUPER_COLS, SUPER_CELLS, dimsFor, sizeOfCells, WIN_LENGTHS, DEFAULT_WIN_LENGTH, isWinLength, other, C4_PALETTE, similarColors, defaultGameColors, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove, lastLandedCell; types: BoardDims, Player, Cell, Board, GameStatus, WinLength, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is row-major: index = row * cols + col, row 0 is the top. A…_
 - `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush; types: C4LastMove, Connect4Game. _One shared game row per household: both players read and update the same row._
 - `difficulty.ts` (tested): DIFFICULTY_KEY, isDifficulty, useDifficulty; types: Difficulty. _How hard the computer plays. "Chill" plays the friendly basics; "savy" looks one move further (see c4Computer.ts and mancalaComputer.ts).…_
 - `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
@@ -135,6 +136,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
 - `useTurnCue.ts`: useTurnCue. _Cue when the turn passes to THIS phone: vibrate (Android only — WebKit never shipped the Vibration API), pulse the status pill (every…_
+- `winLength.ts` (tested): loadWinLength, saveWinLength. _The win length a device starts new Connect Four games with: how many in a row win (3 = "connect less", 4 = classic Connect Four, 5 =…_
 
 ### src/household/
 - `CopyCode.tsx`: CopyCode (default). _Invite code in monospace with a Copy button; used in setup and on the Us page._
@@ -273,3 +275,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261213120000_mancala_last_move.sql`
 - `20261213200000_mancala_timer.sql`
 - `20261213300000_connect4_last_move.sql`
+- `20261213400000_connect4_win_length.sql`

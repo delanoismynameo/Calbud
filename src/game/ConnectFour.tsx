@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMove, CELLS, C4_PALETTE, defaultGameColors, discGradient, dimsFor, emptyBoard, formatClock, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, CELLS, C4_PALETTE, DEFAULT_WIN_LENGTH, defaultGameColors, discGradient, dimsFor, emptyBoard, formatClock, isWinLength, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player, type WinLength } from './connect4'
 import { BoardSizePicker } from './BoardSizePicker'
 import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
+import { WinLengthPicker } from './WinLengthPicker'
+import { loadWinLength, saveWinLength } from './winLength'
 import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
@@ -36,6 +38,8 @@ const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 const MODE_KEY = 'calbud-c4-mode'
 // The board size this device starts new games with, remembered across reloads.
 const SIZE_KEY = 'calbud-c4-size'
+// The win length (how many in a row) this device starts new games with.
+const WIN_KEY = 'calbud-c4-win'
 const localKey = (householdId: string) => `calbud-c4-local-${householdId}`
 
 // This device's game against the computer, kept in localStorage.
@@ -50,6 +54,9 @@ interface LocalC4 {
   lastMove: C4LastMove | null
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
+  // How many in a row won this game. Older saves predate it; missing counts
+  // as the classic 4.
+  winLength?: WinLength
 }
 
 // What the board draws: the shared household game, or the local computer game.
@@ -65,6 +72,9 @@ interface C4View {
   // The drop that landed last, or null on a fresh game or a reset.
   last_move: C4LastMove | null
   timer: GameTimer | null
+  // How many in a row win this game (the shared row's win_length, or this
+  // device's pick for the computer game).
+  winLength: WinLength
 }
 
 const isCells = (value: unknown): value is Board =>
@@ -88,7 +98,9 @@ const isLocalC4 = (value: unknown): value is LocalC4 =>
       (value.lastMove.player === 0 || value.lastMove.player === 1))) &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
-  value.wins.every((n) => typeof n === 'number')
+  value.wins.every((n) => typeof n === 'number') &&
+  // Older saved games predate winLength; anything missing counts as 4.
+  (value.winLength === undefined || isWinLength(value.winLength))
 
 interface Props {
   householdId: string
@@ -110,6 +122,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const pickBoardSize = (size: BoardSize) => {
     setBoardSizePref(size)
     saveBoardSize(SIZE_KEY, size)
+  }
+  // How many in a row win new games (3, 4 or 5), remembered across reloads.
+  const [winLengthPref, setWinLengthPref] = useState<WinLength>(() => loadWinLength(WIN_KEY))
+  const pickWinLength = (length: WinLength) => {
+    setWinLengthPref(length)
+    saveWinLength(WIN_KEY, length)
   }
   // How hard the computer plays (shared by both mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
@@ -137,8 +155,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         colors: {},
         last_move: local.lastMove ?? null,
         timer: null,
+        winLength: local.winLength ?? DEFAULT_WIN_LENGTH,
       }
-    : game && { ...game, last_move: game.last_move ?? null }
+    : game && {
+        ...game,
+        last_move: game.last_move ?? null,
+        // A row that predates the win_length column plays the classic 4.
+        winLength: isWinLength(game.win_length) ? game.win_length : DEFAULT_WIN_LENGTH,
+      }
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
@@ -285,6 +309,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       startedBy: 0,
       lastMove: null,
       wins: [0, 0],
+      winLength: winLengthPref,
     }
     setLocal(next)
     saveLocalGame(localKey(householdId), next)
@@ -303,9 +328,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     let cancelled = false
     const id = window.setTimeout(() => {
       if (cancelled) return
-      const col = computerColumn(local.cells, 1, difficulty)
+      const winLength = local.winLength ?? DEFAULT_WIN_LENGTH
+      const col = computerColumn(local.cells, 1, difficulty, winLength)
       if (col === null) return
-      const outcome = applyMove(local.cells, col, 1)
+      const outcome = applyMove(local.cells, col, 1, winLength)
       if (outcome) setLocalMove(outcome, 1)
     }, 650)
     return () => { cancelled = true; window.clearTimeout(id) }
@@ -321,6 +347,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       status: 'playing',
       winner: null,
       win_line: null,
+      win_length: winLengthPref,
       wins_one: 0,
       wins_two: 0,
       colors: {},
@@ -336,7 +363,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
     if (soundOn) playDropThud()
-    const outcome = applyMove(view.cells, col, myPlayer)
+    const outcome = applyMove(view.cells, col, myPlayer, view.winLength)
     if (!outcome) return
     if (mode === 'computer') {
       setLocalMove(outcome, myPlayer)
@@ -385,6 +412,8 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         startedBy: nextStarter,
         lastMove: null,
         wins: local.wins,
+        // The next game keeps this board's win length, like its size.
+        winLength: local.winLength ?? DEFAULT_WIN_LENGTH,
       }
       setLocal(next)
       saveLocalGame(localKey(householdId), next)
@@ -420,6 +449,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
     await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+  }
+
+  // The win length can only be chosen at the start of a match, like the
+  // clock and the board size: a new rule mid-game would rewrite history.
+  const setWinLength = async (length: WinLength) => {
+    if (!game || busy || !boardEmpty) return
+    await persist({ ...game, win_length: length, updated_at: new Date().toISOString() }, 'Could not change the win length. Try again.')
   }
 
   // Resigning hands the game over: the opponent gets the win and the tally.
@@ -543,6 +579,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               hint="Applies when you start a game; an empty board switches over right away."
             />
           </div>
+          <div className="mt-4 space-y-2">
+            <p className="text-sm font-semibold text-ink">Win length</p>
+            <WinLengthPicker
+              value={winLengthPref}
+              onPick={pickWinLength}
+              hint="How many in a row wins. Applies when you start a game; the live game keeps its rule."
+            />
+          </div>
           {local && local.status === 'playing' && (
             <div className="mt-4 space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -562,6 +606,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 onPick={pickBoardSize}
                 hint="Standard is a 7 x 6 board. Super is a 10 x 8 board."
               />
+              <WinLengthPicker
+                value={winLengthPref}
+                onPick={pickWinLength}
+                hint="How many in a row wins: 3 is quick, 4 is classic, 5 takes longer."
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -577,6 +626,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 value={boardSizePref}
                 onPick={pickBoardSize}
                 hint="Standard is a 7 x 6 board. Super is a 10 x 8 board."
+              />
+              <WinLengthPicker
+                value={winLengthPref}
+                onPick={pickWinLength}
+                hint="How many in a row wins: 3 is quick, 4 is classic, 5 takes longer."
               />
               <button
                 type="button"
@@ -738,6 +792,17 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   hint={boardEmpty
                     ? 'Super is a 10 x 8 board. The size locks in with the first disc.'
                     : 'The board size is locked once the first disc drops.'}
+                />
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Win length</p>
+                <WinLengthPicker
+                  value={isWinLength(game.win_length) ? game.win_length : DEFAULT_WIN_LENGTH}
+                  onPick={(length) => { void setWinLength(length) }}
+                  disabled={busy || !boardEmpty}
+                  hint={boardEmpty
+                    ? 'How many in a row wins. 4 is classic Connect Four. It locks in with the first disc.'
+                    : 'The win length is locked once the first disc drops.'}
                 />
               </div>
               <div className="space-y-2">

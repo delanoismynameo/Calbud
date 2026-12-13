@@ -21,6 +21,8 @@ export interface Connect4Game {
   status: GameStatus
   winner: Player | null
   win_line: number[] | null
+  // How many in a row win this game (3, 4 or 5); 4 when the row predates it.
+  win_length: number
   wins_one: number
   wins_two: number
   colors: DiscColors

@@ -142,3 +142,24 @@ describe('computer play on the super board (10 x 8)', () => {
     expect(col!).toBeLessThanOrEqual(9)
   })
 })
+
+describe('computerColumn with a custom win length', () => {
+  it('takes the win at three in a row', () => {
+    // Computer (1) has two across the bottom: columns 0-1, win at 2.
+    const board = boardWith([5, 0, 1], [5, 1, 1])
+    expect(computerColumn(board, 1, 'chill', 3)).toBe(2)
+  })
+
+  it('blocks the human win at three in a row', () => {
+    // Human (0) has two across the bottom and threatens column 2.
+    const board = boardWith([5, 0, 0], [5, 1, 0], [3, 5, 1])
+    expect(computerColumn(board, 1, 'chill', 3)).toBe(2)
+  })
+
+  it('takes the win at five in a row', () => {
+    // Computer (1) has four across the bottom: columns 0-3, win at 4.
+    const board = boardWith([5, 0, 1], [5, 1, 1], [5, 2, 1], [5, 3, 1])
+    expect(computerColumn(board, 1, 'chill', 5)).toBe(4)
+  })
+
+})
