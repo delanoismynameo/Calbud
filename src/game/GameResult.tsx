@@ -16,6 +16,8 @@ interface Props {
   headline?: string
   /** A small line under the headline, e.g. the series tally. */
   detail?: string
+  /** Replaces the primary button's label (default "Play again"). */
+  primaryLabel?: string
   onPlayAgain: () => void
   busy?: boolean
 }
@@ -36,7 +38,7 @@ function defaultHeadline(outcome: GameOutcome, partnerName: string): string {
 // (see .game-result-sparkle in index.css).
 type SparkleStyle = CSSProperties & Record<'--spark-angle', string>
 
-export default function GameResult({ outcome, partnerName, headline, detail, onPlayAgain, busy }: Props) {
+export default function GameResult({ outcome, partnerName, headline, detail, primaryLabel, onPlayAgain, busy }: Props) {
   // A short jingle when the card appears: an arpeggio on a win, a soft
   // falling tone on a loss (nothing on a draw). Same opt-in as the game
   // sounds; a gesture has usually unlocked audio by the time a game ends.
@@ -128,7 +130,7 @@ export default function GameResult({ outcome, partnerName, headline, detail, onP
             disabled={busy}
             onClick={onPlayAgain}
             className="w-full px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-            Play again
+            {primaryLabel ?? 'Play again'}
           </button>
           <button
             type="button"

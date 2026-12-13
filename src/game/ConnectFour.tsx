@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMove, CELLS, C4_PALETTE, DEFAULT_WIN_LENGTH, defaultGameColors, discGradient, dimsFor, emptyBoard, formatClock, isWinLength, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player, type WinLength } from './connect4'
+import { applyMove, CELLS, C4_PALETTE, DEFAULT_WIN_LENGTH, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player, type WinLength } from './connect4'
 import { BoardSizePicker } from './BoardSizePicker'
 import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { WinLengthPicker } from './WinLengthPicker'
@@ -163,7 +163,22 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         // A row that predates the win_length column plays the classic 4.
         winLength: isWinLength(game.win_length) ? game.win_length : DEFAULT_WIN_LENGTH,
       }
-  const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
+  // The game is decided (by a line or by the clock) and the board still has
+  // room: the winner stands, and the board can be filled. While finishing,
+  // drops land and hand the turn over, but never touch the result, the
+  // winner, the winning line or the tallies — a new line only celebrates.
+  const finished = !!view && (view.status === 'won' || view.status === 'timeout') && view.winner !== null
+  const boardFull = view ? isBoardFull(view.cells) : false
+  const filling = finished && !boardFull
+  // Whose move it is: the side to turn while the game plays; while finishing
+  // a decided board, this device's player keeps dropping. Against the
+  // computer the machine never fills — the human does. With a partner the
+  // turns alternate like normal.
+  const canDrop = !!view && !busy && (
+    view.status === 'playing'
+      ? view.turn === myPlayer
+      : filling && (mode === 'computer' || view.turn === myPlayer)
+  )
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
 
@@ -211,7 +226,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // while you were away. Discs stack from the bottom, so the topmost disc in
   // the recorded column is the one that landed (lastLandedCell in connect4.ts).
   const lastMove = view?.last_move ?? null
-  const lastDiscCell = view && lastMove && view.status === 'playing'
+  const lastDiscCell = view && lastMove && (view.status === 'playing' || filling)
     ? lastLandedCell(view.cells, lastMove.col)
     : null
 
@@ -255,6 +270,35 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     if (opponentLanded && isC4SoundEnabled()) playDropThud()
   }, [dropping, view, myPlayer])
 
+  // A new line formed while finishing the board: show the win screen, but
+  // nothing counts — the first win stands. Only drops made after the game
+  // was already decided can do this: the winning drop itself flips the
+  // status in this same update, and wasDecided guards that.
+  const [fillFlash, setFillFlash] = useState<{ line: number[]; n: number } | null>(null)
+  const wasDecidedRef = useRef(false)
+  useEffect(() => {
+    const decided = view?.status === 'won' || view?.status === 'timeout'
+    const alreadyDecided = wasDecidedRef.current
+    wasDecidedRef.current = decided
+    if (!decided || !view) {
+      setFillFlash(null)
+      return
+    }
+    if (!alreadyDecided) return
+    // The disc that just landed: does it complete a line of the win length?
+    // (Even the last disc of a full board counts — a new line always
+    // celebrates; only the first win is rewarded.)
+    for (const i of dropping) {
+      const row = Math.floor(i / boardDims.cols)
+      const col = i % boardDims.cols
+      const line = findWinLine(view.cells, row, col, view.winLength)
+      if (line !== null) {
+        setFillFlash((prev) => ({ line, n: (prev?.n ?? 0) + 1 }))
+        return
+      }
+    }
+  }, [view?.status, view?.cells, view?.winLength, dropping, boardDims.cols])
+
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
@@ -277,7 +321,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // remember it, so it survives a reload. Nothing here touches the shared row.
   // The landed cell is the one disc that just appeared, so it can wear the
   // last-move ring too.
-  const setLocalMove = (outcome: MoveOutcome, mover: Player) => {
+  const setLocalMove = (outcome: MoveOutcome, mover: Player, keepResult = false) => {
     setLocal((prev) => {
       if (!prev) return prev
       const landed = prev.cells.findIndex((cell, i) => cell === null && outcome.board[i] !== null)
@@ -285,14 +329,18 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         ...prev,
         cells: outcome.board,
         turn: outcome.nextTurn,
-        status: outcome.status,
-        winner: outcome.winner,
-        winLine: outcome.winLine,
+        // A filling drop keeps the decided result: the win stands and the
+        // tallies stay put.
+        status: keepResult ? prev.status : outcome.status,
+        winner: keepResult ? prev.winner : outcome.winner,
+        winLine: keepResult ? prev.winLine : outcome.winLine,
         lastMove: landed >= 0 ? { col: landed % dimsFor(prev.cells).cols, player: mover } : prev.lastMove,
-        wins: [
-          prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
-          prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
-        ],
+        wins: keepResult
+          ? prev.wins
+          : [
+              prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
+              prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
+            ],
       }
       saveLocalGame(localKey(householdId), next)
       return next
@@ -359,17 +407,32 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   }
 
   const drop = async (col: number) => {
-    if (!view || !myTurn) return
+    if (!view || !canDrop) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
     if (soundOn) playDropThud()
     const outcome = applyMove(view.cells, col, myPlayer, view.winLength)
     if (!outcome) return
     if (mode === 'computer') {
-      setLocalMove(outcome, myPlayer)
+      setLocalMove(outcome, myPlayer, filling)
       return
     }
     if (!game) return
+    if (filling) {
+      // Finish the board: the disc lands and the turn hands over, but the
+      // win, the winner, the winning line and the tallies stand. A new line
+      // only celebrates (see the fill-flash effect below).
+      const next: Connect4Game = {
+        ...game,
+        cells: outcome.board,
+        turn: outcome.nextTurn,
+        // Record the drop so both phones can ring the disc that landed.
+        last_move: { col, player: myPlayer },
+        updated_at: new Date().toISOString(),
+      }
+      await persist(next, 'Could not make that move. Try again.')
+      return
+    }
     const winner = outcome.winner
     const next: Connect4Game = {
       ...game,
@@ -582,9 +645,23 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           <div className="mt-4 space-y-2">
             <p className="text-sm font-semibold text-ink">Win length</p>
             <WinLengthPicker
-              value={winLengthPref}
-              onPick={pickWinLength}
-              hint="How many in a row wins. Applies when you start a game; the live game keeps its rule."
+              value={local ? (local.winLength ?? DEFAULT_WIN_LENGTH) : winLengthPref}
+              onPick={(length) => {
+                pickWinLength(length)
+                // Like the partner game, an untouched board switches over
+                // right away; a live game keeps its rule until the next one
+                // starts. Without this the pick only ever reached the next
+                // start screen, which a saved computer game never shows.
+                if (local && local.cells.every((cell) => cell === null)) {
+                  const next: LocalC4 = { ...local, winLength: length }
+                  setLocal(next)
+                  saveLocalGame(localKey(householdId), next)
+                }
+              }}
+              disabled={busy || !boardEmpty}
+              hint={boardEmpty
+                ? 'How many in a row wins. 4 is classic Connect Four. It locks in with the first disc.'
+                : 'The win length is locked once the first disc drops.'}
             />
           </div>
           {local && local.status === 'playing' && (
@@ -720,7 +797,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                   <button
                     key={i}
                     type="button"
-                    disabled={!myTurn}
+                    disabled={!canDrop}
                     data-col={col}
                     onClick={() => { void drop(col) }}
                     aria-label={`Drop a disc in column ${col + 1}`}
@@ -736,6 +813,17 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               })}
             </div>
           </div>
+
+          {finished && (
+            <div className="max-w-sm mx-auto bg-card rounded-2xl shadow-card border border-line p-3 text-center space-y-0.5">
+              <p className="text-sm font-bold text-ink">Finish the board</p>
+              <p className="text-xs text-muted">
+                {boardFull
+                  ? 'The board is full — that was the last disc. Play again for another game.'
+                  : 'Keep dropping discs to fill the board. New lines don\'t count — the first win stands.'}
+              </p>
+            </div>
+          )}
 
           <div className="text-center">
             {midGame && confirmNewGame ? (
@@ -884,6 +972,18 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               detail={tallyLine(me.display_name, mySeriesWins, theirSeriesWins, rivalName)}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
+            />
+          )}
+
+          {fillFlash && (
+            <GameResult
+              key={fillFlash.n}
+              outcome="win"
+              partnerName={rivalName}
+              headline="Another line!"
+              detail="It doesn't count — the first win stands."
+              primaryLabel="Keep filling"
+              onPlayAgain={() => { setFillFlash(null) }}
             />
           )}
         </>
