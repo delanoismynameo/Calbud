@@ -52,6 +52,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `prepExport.ts` (tested): prepEvents
 
 ### src/components/
+- `ErrorBoundary.tsx`. _When a screen crashes while rendering, this shows a card with the error message instead of a blank white page, so the phone can always say…_
 - `NotificationToast.tsx`: NotificationToast (default)
 
 ### src/dashboard/
