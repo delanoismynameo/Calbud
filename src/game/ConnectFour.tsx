@@ -782,8 +782,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 const row = Math.floor(i / boardDims.cols)
                 const inWinLine = view.win_line?.includes(i) ?? false
                 // Once a line wins, the other discs fade back so the winning
-                // line reads first.
-                const dimmed = view.win_line !== null && cell !== null && !inWinLine
+                // line reads first — except while finishing the board, where
+                // play goes on and every disc stays full strength (the win
+                // line keeps its gold glow either way).
+                const dimmed = !filling && view.win_line !== null && cell !== null && !inWinLine
                 const color = cell !== null ? discColor(cell) : null
                 // The drop starts just above the top of the board: the disc's
                 // top edge sits a little above the board for every row, so it
