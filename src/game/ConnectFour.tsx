@@ -184,7 +184,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
   const statusText = !view
     ? null
-    : view.status === 'won'
+    : filling
+      // While finishing the board the game plays on, so say whose turn it
+      // is. Against the computer the human always drops.
+      ? mode === 'computer' || view.turn === myPlayer
+        ? 'Your turn'
+        : `${rivalName}'s turn`
+      : view.status === 'won'
       ? view.winner === myPlayer ? 'You win!' : `${rivalName} wins!`
       : view.status === 'draw'
         ? "It's a draw!"
@@ -275,6 +281,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // was already decided can do this: the winning drop itself flips the
   // status in this same update, and wasDecided guards that.
   const [fillFlash, setFillFlash] = useState<{ line: number[]; n: number } | null>(null)
+  // Lines completed by drops made WHILE finishing the board: they glow like
+  // the winning line (without counting) and stay lit until the next game.
+  const [fillLines, setFillLines] = useState<number[][]>([])
   const wasDecidedRef = useRef(false)
   useEffect(() => {
     const decided = view?.status === 'won' || view?.status === 'timeout'
@@ -282,6 +291,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     wasDecidedRef.current = decided
     if (!decided || !view) {
       setFillFlash(null)
+      setFillLines([])
       return
     }
     if (!alreadyDecided) return
@@ -293,6 +303,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       const col = i % boardDims.cols
       const line = findWinLine(view.cells, row, col, view.winLength)
       if (line !== null) {
+        setFillLines((prev) => (prev.some((l) => l.join() === line.join()) ? prev : [...prev, line]))
         setFillFlash((prev) => ({ line, n: (prev?.n ?? 0) + 1 }))
         return
       }
@@ -302,7 +313,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
-  const [pulsing, clearPulse] = useTurnCue(view?.turn ?? null, myPlayer, view?.status === 'playing')
+  // While finishing with a partner the turns still change hands, so the cue
+  // runs there too. Against the computer the human always drops: no cue.
+  const [pulsing, clearPulse] = useTurnCue(view?.turn ?? null, myPlayer, view?.status === 'playing' || (filling && mode === 'partner'))
 
   // Keep the clocks ticking while a timed game is in progress.
   useEffect(() => {
@@ -764,7 +777,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               className={`inline-flex items-center gap-2 bg-game-accent text-white font-bold text-sm rounded-full px-4 py-2 ${pulsing ? 'c4-turn-pulse' : ''}`}
               onAnimationEnd={(event) => { if (event.target === event.currentTarget) clearPulse() }}
             >
-              {view.status === 'playing' && (
+              {(view.status === 'playing' || (filling && mode === 'partner')) && (
                 <span
                   aria-hidden="true"
                   className="w-2.5 h-2.5 rounded-full ring-1 ring-white/70"
@@ -781,11 +794,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 const col = i % boardDims.cols
                 const row = Math.floor(i / boardDims.cols)
                 const inWinLine = view.win_line?.includes(i) ?? false
+                // A line completed by a filling drop glows too (it doesn't
+                // count — the first win stands).
+                const inLine = inWinLine || fillLines.some((line) => line.includes(i))
                 // Once a line wins, the other discs fade back so the winning
                 // line reads first — except while finishing the board, where
-                // play goes on and every disc stays full strength (the win
-                // line keeps its gold glow either way).
-                const dimmed = !filling && view.win_line !== null && cell !== null && !inWinLine
+                // play goes on and every disc stays full strength (the lit
+                // lines keep their gold glow either way).
+                const dimmed = !filling && view.win_line !== null && cell !== null && !inLine
                 const color = cell !== null ? discColor(cell) : null
                 // The drop starts just above the top of the board: the disc's
                 // top edge sits a little above the board for every row, so it
@@ -806,7 +822,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${inWinLine ? 'c4-win' : ''} ${!inWinLine && lastDiscCell === i ? 'c4-last' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        className={`w-full h-full rounded-full c4-disc ${inLine ? 'c4-win' : ''} ${!inLine && lastDiscCell === i ? 'c4-last' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
                         style={discStyle}
                       />
                     )}
