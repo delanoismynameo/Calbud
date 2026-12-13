@@ -8,14 +8,16 @@
 // lengths: a zigzag game carries its size on the shared row (board_size) and
 // every function takes that size explicitly.
 //
-// The zigzag board has four COLUMNS of `pits` pits (6 standard, 8 super) with
-// the store slot in the MIDDLE of each column, after half the pits: 4 * 7 =
-// 28 slots standard, 4 * 9 = 36 super. Player one owns the 1st and 3rd
-// columns (sown top to bottom), player two the 2nd and 4th (bottom to top).
-// Each player's store is the PAIR of mid-column slots under their own
-// columns, so a sow out of either of your columns feeds your store. Sowing
-// runs in index order and skips the opponent's store slots, so a lap never
-// feeds the other side's store.
+// The zigzag board has four COLUMNS of `pits` pits (6 standard, 8 super) and
+// exactly two stores, drawn as the top and bottom bars of the screen: the
+// ring runs column 1 (sown top to bottom), MY store, column 2 (bottom to
+// top), PARTNER's store, column 3 (top to bottom), MY store, column 4
+// (bottom to top), PARTNER's store, then wraps — 4 * (pits + 1) slots. A sow
+// out of either of your columns runs down the column and into your store, so
+// your store fills from columns 1 and 3 and theirs from 2 and 4. Sowing runs
+// in index order and skips the opponent's store slots, so a lap never feeds
+// the other side's store. Each store is the pair of slots after its owner's
+// two columns; the bars show the sums.
 
 import { isBoardSize, isZigzagSize, type BoardSize } from './boardSize'
 
@@ -39,8 +41,8 @@ export interface MancalaConfig {
   seeds: number
 }
 
-// The zigzag boards: four columns of `pits` pits with a store slot in the
-// middle of each column, so 4 * (pits + 1) slots in total.
+// The zigzag boards: four columns of `pits` pits with a store slot after each
+// column, so 4 * (pits + 1) slots in total.
 export const ZIGZAG_COLUMNS = 4
 
 // How many slots a board of this size has.
@@ -88,22 +90,20 @@ export function pitsOf(board: MancalaBoard, player: Player, size?: BoardSize): n
       : Array.from({ length: pits }, (_, i) => pits + 1 + i)
   }
   // Zigzag: player one owns columns 1 and 3, player two columns 2 and 4.
-  // Each column is `pits + 1` slots in sowing order with the store slot in
-  // the middle; the pits are the rest.
+  // Each column is `pits + 1` slots in sowing order: `pits` pits and then the
+  // store slot that follows the column.
   const p = config.pits
   const cols = player === 0 ? [0, 2] : [1, 3]
-  return cols.flatMap((c) => {
-    const base = c * (p + 1)
-    return Array.from({ length: p + 1 }, (_, i) => base + i).filter((slot) => slot !== base + p / 2)
-  })
+  return cols.flatMap((c) => Array.from({ length: p }, (_, i) => c * (p + 1) + i))
 }
 
 // Every store slot a player owns: the single store on the classic boards,
-// the pair of mid-column slots under their own two columns on the zigzag.
+// the pair of slots after their own two columns on the zigzag (the top and
+// bottom bars of the screen show the sums).
 export function storeSlotsOf(board: MancalaBoard, player: Player, size?: BoardSize): number[] {
   if (!isZigzagSize(size ?? sizeOfBoard(board))) return [storeOf(board, player, size)]
   const p = mancalaConfig(board, size).pits
-  return (player === 0 ? [0, 2] : [1, 3]).map((c) => c * (p + 1) + p / 2)
+  return (player === 0 ? [0, 2] : [1, 3]).map((c) => c * (p + 1) + p)
 }
 
 // The store each player owns; the opponent's is the other one. On the zigzag
@@ -123,13 +123,12 @@ export function emptyMancalaBoard(size: BoardSize = 'standard'): MancalaBoard {
   const config = mancalaConfig([], size)
   const board = Array<number>(slotsForSize(size)).fill(0)
   if (isZigzagSize(size)) {
-    // Every pit of every column is filled; the mid-column store slots stay
-    // empty.
+    // Every pit of every column is filled; the store slot after each column
+    // stays empty.
     const p = config.pits
     for (let c = 0; c < ZIGZAG_COLUMNS; c++) {
       const base = c * (p + 1)
-      for (let v = 0; v <= p; v++) {
-        if (v === p / 2) continue
+      for (let v = 0; v < p; v++) {
         board[base + v] = config.seeds
       }
     }

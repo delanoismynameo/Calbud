@@ -146,11 +146,11 @@ describe('computerPit on the zigzag board', () => {
   })
 
   it('takes the extra turn through its own store', () => {
-    // Column 2's third pit (sowing offset 2) holds a single seed: it lands in
-    // that column's mid-column store slot, the only move that buys another
-    // turn here.
+    // On a fresh board the only move whose last seed lands in a store is
+    // column 2's third pit from the top: four seeds go 10, 11, 12 and the
+    // fourth into the top bar.
     const board = emptyMancalaBoard('zigzag')
-    board[9] = 1
+    board[23] = 0 // the other store-reaching pit, so the choice is deterministic
     expect(computerPit(board, 1, 'chill', 'zigzag')).toBe(9)
     expect(computerPit(board, 1, 'savy', 'zigzag')).toBe(9)
   })

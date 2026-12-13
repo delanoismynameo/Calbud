@@ -262,81 +262,83 @@ describe('super board (8 pits a side, 6 seeds)', () => {
 })
 
 describe('zigzag boards', () => {
-  // Four columns of `pits` pits with the store slot in the MIDDLE of each
-  // column (after half the pits): 4 * (pits + 1) slots. Player one owns the
-  // 1st and 3rd columns, player two the 2nd and 4th; each store is the pair
-  // of mid-column slots under that player's own columns.
+  // Four columns of `pits` pits and exactly TWO stores, drawn as the top and
+  // bottom bars: the ring runs column 1 (down), MY store, column 2 (up),
+  // PARTNER's store, column 3 (down), MY store, column 4 (up), PARTNER's
+  // store, then wraps. So a sow out of column 1 or 3 runs down the column and
+  // into the bottom bar; a sow out of column 2 or 4 runs up and into the top
+  // bar. Each store is a pair of slots (after each of its owner's columns);
+  // the bars show the sums. 4 * (pits + 1) slots.
   const zigzagBoard = emptyMancalaBoard('zigzag')
 
-  it('fills four columns of six pits and leaves the store slots empty', () => {
+  it('fills four columns of six pits and leaves the four store slots empty', () => {
     expect(zigzagBoard).toHaveLength(28)
-    for (let c = 0; c < 4; c++) {
-      const base = c * 7
-      expect(zigzagBoard[base + 3]).toBe(0) // the mid-column store slot
-      for (let v = 0; v < 7; v++) {
-        if (v === 3) continue
-        expect(zigzagBoard[base + v]).toBe(4)
-      }
+    for (const store of [6, 13, 20, 27]) {
+      expect(zigzagBoard[store]).toBe(0)
+    }
+    for (let i = 0; i < 28; i++) {
+      if (i === 6 || i === 13 || i === 20 || i === 27) continue
+      expect(zigzagBoard[i]).toBe(4)
     }
   })
 
   it('maps players to columns 1 and 3 (or 2 and 4) and to their store slots', () => {
-    expect(pitsOf(zigzagBoard, 0, 'zigzag')).toEqual([0, 1, 2, 4, 5, 6, 14, 15, 16, 18, 19, 20])
-    expect(pitsOf(zigzagBoard, 1, 'zigzag')).toEqual([7, 8, 9, 11, 12, 13, 21, 22, 23, 25, 26, 27])
-    expect(storeSlotsOf(zigzagBoard, 0, 'zigzag')).toEqual([3, 17])
-    expect(storeSlotsOf(zigzagBoard, 1, 'zigzag')).toEqual([10, 24])
-    expect(opponentStoreOf(zigzagBoard, 0, 'zigzag')).toBe(10)
+    expect(pitsOf(zigzagBoard, 0, 'zigzag')).toEqual([0, 1, 2, 3, 4, 5, 14, 15, 16, 17, 18, 19])
+    expect(pitsOf(zigzagBoard, 1, 'zigzag')).toEqual([7, 8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 26])
+    expect(storeSlotsOf(zigzagBoard, 0, 'zigzag')).toEqual([6, 20])
+    expect(storeSlotsOf(zigzagBoard, 1, 'zigzag')).toEqual([13, 27])
+    expect(opponentStoreOf(zigzagBoard, 0, 'zigzag')).toBe(13)
   })
 
   it('fills player one\'s store from both column 1 and column 3', () => {
-    // Sow the third pit of column 1 (sowing order offset 2): the seeds pass
-    // straight into that column's store slot.
+    // Sow the third pit of column 1: down the column, then into the bottom bar.
     const fromCol1 = applyMancalaMove(zigzagBoard, 2, 0, 'zigzag')!
     expect(fromCol1.board[2]).toBe(0)
-    expect(fromCol1.board[3]).toBe(1) // column 1's store slot received a seed
+    expect(fromCol1.board[3]).toBe(5)
     expect(fromCol1.board[4]).toBe(5)
     expect(fromCol1.board[5]).toBe(5)
-    expect(fromCol1.board[6]).toBe(5)
-    expect(fromCol1.nextTurn).toBe(1)
-    // Sow the third pit of column 3: same, into column 3's store slot.
+    expect(fromCol1.board[6]).toBe(1) // the bottom bar received a seed
+    expect(fromCol1.nextTurn).toBe(0) // last seed in the store: another turn
+    // Sow the third pit of column 3: same, into the bottom bar.
     const fromCol3 = applyMancalaMove(zigzagBoard, 16, 0, 'zigzag')!
-    expect(fromCol3.board[17]).toBe(1)
+    expect(fromCol3.board[20]).toBe(1)
     // Neither of the opponent's store slots received a seed.
-    expect(fromCol3.board[10]).toBe(0)
-    expect(fromCol3.board[24]).toBe(0)
+    expect(fromCol3.board[13]).toBe(0)
+    expect(fromCol3.board[27]).toBe(0)
   })
 
   it('never drops a seed into the opponent store slots', () => {
     const board = [...zigzagBoard]
-    board[7] = 12 // a lap's worth: must skip the opponent's store slot 17
+    board[7] = 12 // a lap's worth: must skip the opponent's store slots 6 and 20
     const out = applyMancalaMove(board, 7, 1, 'zigzag')!
-    expect(out.board[17]).toBe(0)
-    expect(out.board[10]).toBe(1) // its own store took one of the twelve
-    expect(out.board[18]).toBe(5)
+    expect(out.board[6]).toBe(0)
+    expect(out.board[20]).toBe(0)
+    expect(out.board[13]).toBe(1) // its own top bar took one of the twelve
+    expect(out.board[19]).toBe(5)
     expect(out.board[21]).toBe(4) // the lap ended before column 3's first pit
   })
 
   it('grants an extra turn when the last seed lands in a store slot', () => {
     const board = [...zigzagBoard]
-    board[0] = 3 // lands in slots 1, 2 and the store at 3
-    const out = applyMancalaMove(board, 0, 0, 'zigzag')!
-    expect(out.board[3]).toBe(1)
+    board[3] = 3 // lands in slots 4, 5 and the store at 6
+    const out = applyMancalaMove(board, 3, 0, 'zigzag')!
+    expect(out.board[6]).toBe(1)
     expect(out.nextTurn).toBe(0)
-    // The other half of the store buys a turn too.
+    // The second half of the store (column 3's exit) buys a turn too.
     const board2 = [...zigzagBoard]
-    board2[16] = 1 // lands in slot 17, column 3's store
-    expect(applyMancalaMove(board2, 16, 0, 'zigzag')!.nextTurn).toBe(0)
+    board2[19] = 1 // lands in slot 20
+    expect(applyMancalaMove(board2, 19, 0, 'zigzag')!.nextTurn).toBe(0)
   })
 
-  it('sows column 2 upward through its own store', () => {
-    // Player two sows column 2 (sown bottom to top); the seeds pass into its
-    // mid-column store slot and on into column 3.
-    const out = applyMancalaMove(zigzagBoard, 9, 1, 'zigzag')!
-    expect(out.board[10]).toBe(1) // the store received a seed
-    expect(out.board[11]).toBe(5)
-    expect(out.board[12]).toBe(5)
-    expect(out.board[13]).toBe(5)
-    expect(out.nextTurn).toBe(0) // the last seed left the store, so the turn passes
+  it('sows column 2 upward through the top bar', () => {
+    // Player two sows column 2 (sown bottom to top): the first seed passes
+    // into the top bar and the rest into column 3.
+    const out = applyMancalaMove(zigzagBoard, 12, 1, 'zigzag')!
+    expect(out.board[13]).toBe(1) // the top bar received a seed
+    expect(out.board[14]).toBe(5)
+    expect(out.board[15]).toBe(5)
+    expect(out.board[16]).toBe(5)
+    expect(out.nextTurn).toBe(0) // the last seed left the bar, so the turn passes
   })
 
   it('rejects the opponent columns and empty pits', () => {
@@ -348,34 +350,34 @@ describe('zigzag boards', () => {
 
   it('sweeps the columns and scores when a side runs out', () => {
     const board = Array<number>(28).fill(0)
-    board[2] = 1 // the single seed lands in store 3, emptying player one's side
+    board[5] = 1 // the single seed lands in store 6, emptying player one's side
     board[9] = 2
-    const out = applyMancalaMove(board, 2, 0, 'zigzag')!
+    const out = applyMancalaMove(board, 5, 0, 'zigzag')!
     expect(out.status).toBe('finished')
     expect(out.winner).toBe(1)
-    expect(out.board[3]).toBe(1)
-    expect(out.board[10]).toBe(2) // the sweep moved player two's two seeds
+    expect(out.board[6]).toBe(1)
+    expect(out.board[13]).toBe(2) // the sweep moved player two's two seeds
     expect(mancalaScores(out.board, 'zigzag')).toEqual([1, 2])
   })
 
   it('scores the sum of both store slots', () => {
     const board = [...zigzagBoard]
-    board[3] = 5
-    board[17] = 7
-    board[10] = 2
-    board[24] = 3
+    board[6] = 5
+    board[20] = 7
+    board[13] = 2
+    board[27] = 3
     expect(mancalaScores(board, 'zigzag')).toEqual([12, 5])
   })
 
   it('lays the super zigzag out with eight pits a column', () => {
     const board = emptyMancalaBoard('zigzagSuper')
     expect(board).toHaveLength(36)
-    expect(board[4]).toBe(0)
-    expect(board[22]).toBe(0)
-    expect(pitsOf(board, 0, 'zigzagSuper')).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 18, 19, 20, 21, 23, 24, 25, 26])
-    expect(pitsOf(board, 1, 'zigzagSuper')).toEqual([9, 10, 11, 12, 14, 15, 16, 17, 27, 28, 29, 30, 32, 33, 34, 35])
-    expect(storeSlotsOf(board, 0, 'zigzagSuper')).toEqual([4, 22])
-    // Six seeds from pit 3: the store, then the next column's first pit.
+    expect(board[8]).toBe(0)
+    expect(board[26]).toBe(0)
+    expect(pitsOf(board, 0, 'zigzagSuper')).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23, 24, 25])
+    expect(pitsOf(board, 1, 'zigzagSuper')).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 27, 28, 29, 30, 31, 32, 33, 34])
+    expect(storeSlotsOf(board, 0, 'zigzagSuper')).toEqual([8, 26])
+    // Six seeds from pit 3: down the column, the store, then the next column.
     expect(mancalaSowPath(board, 3, 0, 'zigzagSuper')!.slots).toEqual([4, 5, 6, 7, 8, 9])
   })
 })
