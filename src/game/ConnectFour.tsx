@@ -217,18 +217,6 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     if (opponentLanded && isC4SoundEnabled()) playDropThud()
   }, [dropping, view, myPlayer])
 
-  // The column the pointer (or keyboard focus) is aiming at, for the ghost
-  // disc at the top of the board. Null when nothing is aimed at.
-  const [aimCol, setAimCol] = useState<number | null>(null)
-  const aimFrom = (target: EventTarget | null): number | null => {
-    const el = target instanceof HTMLElement ? target.closest<HTMLElement>('button[data-col]') : null
-    const col = el?.dataset.col
-    return col === undefined ? null : Number(col)
-  }
-  // The ghost only makes sense while it is my turn and the column can still
-  // take a disc.
-  const colFree = (col: number) => view ? view.cells.some((_, r) => view.cells[r * COLS + col] === null) : false
-
   // Cue when the turn passes to this phone: vibrate (Android), pulse the
   // status pill (every device) and chime if the sound opt-in is on. No cue on
   // the first load — only when the turn actually changes hands.
@@ -609,13 +597,8 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </span>
           </div>
 
-          <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5 relative">
-            <div
-              className="grid grid-cols-7 gap-1.5"
-              onMouseOver={(event) => { const col = aimFrom(event.target); if (col !== null) setAimCol(col) }}
-              onMouseLeave={() => { setAimCol(null) }}
-              onFocus={(event) => { const col = aimFrom(event.target); if (col !== null) setAimCol(col) }}
-              onBlur={() => { setAimCol(null) }}>
+          <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5">
+            <div className="grid grid-cols-7 gap-1.5">
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const col = i % COLS
                 const row = Math.floor(i / COLS)
@@ -652,24 +635,6 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 )
               })}
             </div>
-            {/* The aim ghost: a translucent disc of my color waiting at the
-                top of the column I point at (or have focused). It disappears
-                when it is not my turn or the column is full. */}
-            {myTurn && aimCol !== null && colFree(aimCol) && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute z-10 rounded-full c4-disc"
-                style={{
-                  left: `calc(0.625rem + ${aimCol} * ((100% - 3.5rem) / 7 + 0.375rem))`,
-                  width: 'calc((100% - 3.5rem) / 7)',
-                  top: '-0.5rem',
-                  aspectRatio: '1 / 1',
-                  backgroundColor: discColor(myPlayer),
-                  backgroundImage: discGradient(discColor(myPlayer)) ?? undefined,
-                  opacity: 0.5,
-                }}
-              />
-            )}
           </div>
 
           <div className="text-center">
