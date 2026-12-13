@@ -282,7 +282,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       setHeldGame(null)
       return
     }
-    const lm = g.last_move
+    // ?? null: a database without the last_move column (migration not
+    // applied) sends the field as undefined, which crashed the sow check.
+    const lm = g.last_move ?? null
     const pending = needsRemoteSowAnimation(lm, myPlayer, seenAt.current, g.updated_at, g.status)
     seenAt.current = g.updated_at
     if (!pending) {
