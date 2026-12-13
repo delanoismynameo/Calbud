@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyMancalaBoard, pitsOf, SEEDS_PER_PIT, type MancalaBoard } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, pitsOf, SEEDS_PER_PIT, type MancalaBoard } from './mancalaRules'
 import { computerPit } from './mancalaComputer'
 
 // A board with only the listed pits filled, everything else empty.
@@ -42,13 +42,54 @@ describe('computerPit', () => {
   it('never plays the human side or an empty pit', () => {
     // A full opening board: any answer must be a non-empty computer pit.
     const board = emptyMancalaBoard()
-    const mine = pitsOf(1)
+    const mine = pitsOf(board, 1)
     for (let i = 0; i < 20; i++) {
       const pit = computerPit(board, 1)
       if (pit === null) expect.fail('computer found no pit')
       expect(mine).toContain(pit)
       expect(board[pit]).toBe(SEEDS_PER_PIT)
     }
+  })
+})
+
+describe('computerPit on the super board (8 pits, 6 seeds)', () => {
+  it('chill plays a non-empty pit of its own side', () => {
+    const board = emptyMancalaBoard('super')
+    const mine = pitsOf(board, 1)
+    for (let i = 0; i < 20; i++) {
+      const pit = computerPit(board, 1, 'chill')
+      if (pit === null) expect.fail('computer found no pit')
+      expect(mine).toContain(pit)
+      expect(board[pit]).toBe(6)
+    }
+  })
+
+  it('savy plays a non-empty pit of its own side', () => {
+    const board = emptyMancalaBoard('super')
+    const mine = pitsOf(board, 1)
+    for (let i = 0; i < 20; i++) {
+      const pit = computerPit(board, 1, 'savy')
+      if (pit === null) expect.fail('computer found no pit')
+      expect(mine).toContain(pit)
+    }
+  })
+
+  it('takes the extra turn on the super board', () => {
+    // Pit 16 (1 seed) lands in store 17, buying another turn; the stray
+    // seeds on both sides keep the game from ending.
+    const board = Array(18).fill(0) as MancalaBoard
+    board[0] = 1
+    board[9] = 6
+    board[16] = 1
+    expect(computerPit(board, 1, 'chill')).toBe(16)
+  })
+
+  it('plays on from a mid-game super board', () => {
+    const out = applyMancalaMove(emptyMancalaBoard('super'), 0, 0)!
+    const pit = computerPit(out.board, 1, 'chill')
+    if (pit === null) expect.fail('computer found no pit')
+    expect(pitsOf(out.board, 1)).toContain(pit)
+    expect(out.board[pit]).toBeGreaterThan(0)
   })
 })
 
@@ -83,7 +124,7 @@ describe('computerPit (savy)', () => {
 
   it('never plays the human side or an empty pit', () => {
     const board = emptyMancalaBoard()
-    const mine = pitsOf(1)
+    const mine = pitsOf(board, 1)
     for (let i = 0; i < 20; i++) {
       const pit = computerPit(board, 1, 'savy')
       if (pit === null) expect.fail('computer found no pit')

@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaScores, mancalaSowPath, other, PITS_PER_SIDE, pitsOf, SEEDS_PER_PIT, sideEmpty, storeOf, opponentStoreOf, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaConfig, mancalaScores, mancalaSowPath, other, pitsOf, sizeOfBoard, sideEmpty, storeOf, opponentStoreOf, SUPER_MANCALA_SLOTS, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { BoardSizePicker } from './BoardSizePicker'
+import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { computerPit } from './mancalaComputer'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
@@ -29,6 +31,8 @@ import GameResult from './GameResult'
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-mancala-mode'
+// The board size this device starts new games with, remembered across reloads.
+const SIZE_KEY = 'calbud-mancala-size'
 const localKey = (householdId: string) => `calbud-mancala-local-${householdId}`
 
 // Clock lengths offered for a timed game; null is "no clock" (same choices as
@@ -64,7 +68,7 @@ interface MancalaView {
 
 const isBoard = (value: unknown): value is MancalaBoard =>
   Array.isArray(value) &&
-  value.length === MANCALA_SLOTS &&
+  (value.length === MANCALA_SLOTS || value.length === SUPER_MANCALA_SLOTS) &&
   value.every((n) => Number.isInteger(n) && n >= 0 && n <= 48)
 
 const isLocalMancala = (value: unknown): value is LocalMancala =>
@@ -161,6 +165,13 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  // The board size this device starts new games with (standard 6 pits with
+  // 4 seeds, or super 8 pits with 6), remembered across reloads.
+  const [boardSizePref, setBoardSizePref] = useState<BoardSize>(() => loadBoardSize(SIZE_KEY))
+  const pickBoardSize = (size: BoardSize) => {
+    setBoardSizePref(size)
+    saveBoardSize(SIZE_KEY, size)
+  }
   // How hard the computer plays (shared by both mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
   // Whether the partner's phone is on the household presence channel.
@@ -261,16 +272,16 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // A tick per landing marble, and a bounce on the store's score number
       // whenever one of the marbles lands in the mover's store.
       if (isC4SoundEnabled()) playSeedTick()
-      if (slot === storeOf(player)) pulseScore(player)
+      if (slot === storeOf(board, player)) pulseScore(player)
       from = to
     }
     if (sideEmpty(path.afterSow, player)) {
       // The sweep: the leftover seeds are gathered into the store together.
-      const store = slotCenter(storeOf(player))
+      const store = slotCenter(storeOf(board, player))
       if (store) {
         const flights: Promise<void>[] = []
         let extra = 0
-        for (const i of pitsOf(player)) {
+        for (const i of pitsOf(board, player)) {
           for (let n = 0; n < path.afterSow[i]; n += 1) {
             const src = slotCenter(i)
             if (src) flights.push(flySeed(src, store, extra * 30))
@@ -363,9 +374,16 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   const clockStatus = (status: MancalaStatus): 'playing' | 'won' => (status === 'playing' ? 'playing' : 'won')
   const remaining = view?.timer ? timerRemaining(view.timer, view.turn, clockStatus(view.status), nowMs) : null
 
-  // The clock can only be chosen at the start of a match: before the first
-  // seed is sown. Changing it mid-game would reset both clocks.
-  const boardPristine = view ? view.board.every((n, i) => n === (i === storeOf(0) || i === storeOf(1) ? 0 : SEEDS_PER_PIT)) : true
+  // The clock and the board size can only be chosen at the start of a match:
+  // before the first seed is sown. Changing either mid-game would reset it.
+  const boardPristine = view
+    ? view.board.every((n, i) => n === (i === storeOf(view.board, 0) || i === storeOf(view.board, 1) ? 0 : mancalaConfig(view.board).seeds))
+    : true
+  // The board's layout (pits a side, seeds per pit) and whether it is the
+  // super board: both read from the board's own length. The empty fallback
+  // never renders: the board only shows when a game exists.
+  const boardConfig = mancalaConfig(view?.board ?? [])
+  const isSuperBoard = (view?.board.length ?? 0) === SUPER_MANCALA_SLOTS
 
   // The score columns beside the board show both stores' totals.
   const scores: [number, number] = view ? mancalaScores(view.board) : [0, 0]
@@ -412,7 +430,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
   const startLocalGame = () => {
     const next: LocalMancala = {
-      board: emptyMancalaBoard(),
+      board: emptyMancalaBoard(boardSizePref),
       turn: 0,
       status: 'playing',
       winner: null,
@@ -531,7 +549,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     const next: MancalaGame = {
       household_id: householdId,
       player_one: me.id,
-      board: emptyMancalaBoard(),
+      board: emptyMancalaBoard(boardSizePref),
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -599,7 +617,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // The next game starts with the other side, so neither starts twice.
       const nextStarter = other(local.startedBy)
       const next: LocalMancala = {
-        board: emptyMancalaBoard(),
+        board: emptyMancalaBoard(sizeOfBoard(local.board)),
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -616,7 +634,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     const nextStarter = other(game.started_by)
     const next: MancalaGame = {
       ...game,
-      board: emptyMancalaBoard(),
+      board: emptyMancalaBoard(sizeOfBoard(game.board)),
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -680,6 +698,23 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
             </div>
             <p className="text-xs text-muted">Chill plays the friendly basics. Savy scores every move and plays to win.</p>
           </div>
+          <div className="mt-4 space-y-2">
+            <p className="text-sm font-semibold text-ink">Board size</p>
+            <BoardSizePicker
+              value={boardSizePref}
+              onPick={(size) => {
+                pickBoardSize(size)
+                // An untouched board switches over right away; a live game
+                // keeps its size until the next one starts.
+                if (local && local.lastMove === null) {
+                  const next: LocalMancala = { ...local, board: emptyMancalaBoard(size) }
+                  setLocal(next)
+                  saveLocalGame(localKey(householdId), next)
+                }
+              }}
+              hint="Applies when you start a game; an empty board switches over right away."
+            />
+          </div>
           {local && local.status === 'playing' && (
             <div className="mt-4 space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -694,6 +729,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           {mode === 'computer' ? (
             <>
               <p className="text-muted">A quick game against the computer. Wins here stay on this device and never count toward the household tallies.</p>
+              <BoardSizePicker
+                value={boardSizePref}
+                onPick={pickBoardSize}
+                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6."
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -705,6 +745,11 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           ) : (
             <>
               <p className="text-muted">Play Mancala with {partner.display_name}. Every move syncs to their phone right away.</p>
+              <BoardSizePicker
+                value={boardSizePref}
+                onPick={pickBoardSize}
+                hint="Standard is 6 pits a side with 4 seeds. Super is 8 pits with 6."
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -768,15 +813,15 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
               <div className="space-y-0.5">
                 <div
-                  data-slot={opponentStoreOf(myPlayer)}
-                  aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(myPlayer)]} seeds`}
-                  className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
-                  <StoreSeeds count={view.board[opponentStoreOf(myPlayer)]} />
+                  data-slot={opponentStoreOf(view.board, myPlayer)}
+                  aria-label={`${rivalName}'s store: ${view.board[opponentStoreOf(view.board, myPlayer)]} seeds`}
+                  className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                  <StoreSeeds count={view.board[opponentStoreOf(view.board, myPlayer)]} />
                 </div>
                 <div className="grid grid-cols-2 gap-1">
-                  {Array.from({ length: PITS_PER_SIDE }, (_, row) => {
-                    const myPit = pitsOf(myPlayer)[row]
-                    const theirPit = pitsOf(other(myPlayer))[PITS_PER_SIDE - 1 - row]
+                  {Array.from({ length: boardConfig.pits }, (_, row) => {
+                    const myPit = pitsOf(view.board, myPlayer)[row]
+                    const theirPit = pitsOf(view.board, other(myPlayer))[boardConfig.pits - 1 - row]
                     return (
                       <Fragment key={row}>
                         <button
@@ -805,10 +850,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                   })}
                 </div>
                 <div
-                  data-slot={storeOf(myPlayer)}
-                  aria-label={`Your store: ${view.board[storeOf(myPlayer)]} seeds`}
-                  className="min-h-14 rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white">
-                  <StoreSeeds count={view.board[storeOf(myPlayer)]} />
+                  data-slot={storeOf(view.board, myPlayer)}
+                  aria-label={`Your store: ${view.board[storeOf(view.board, myPlayer)]} seeds`}
+                  className={`${isSuperBoard ? 'min-h-16' : 'min-h-14'} rounded-2xl bg-mancala-hole shadow-inner px-2 py-1.5 flex flex-col items-center justify-center text-white`}>
+                  <StoreSeeds count={view.board[storeOf(view.board, myPlayer)]} />
                 </div>
               </div>
             </div>
@@ -830,6 +875,24 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Board size</p>
+                <BoardSizePicker
+                  value={sizeOfBoard(game.board)}
+                  onPick={(size) => {
+                    pickBoardSize(size)
+                    // Like the clock, the size can only change before the
+                    // first seed: the new empty board is saved for both phones.
+                    if (boardPristine) {
+                      void persist({ ...game, board: emptyMancalaBoard(size), updated_at: new Date().toISOString() }, 'Could not change the board size. Try again.')
+                    }
+                  }}
+                  disabled={busy || !boardPristine}
+                  hint={boardPristine
+                    ? 'Super is 8 pits with 6. The size locks in with the first move.'
+                    : 'The board size is locked once the first move is sown.'}
+                />
+              </div>
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Game clock</p>
                 <div className="grid grid-cols-4 gap-1.5">

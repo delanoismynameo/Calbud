@@ -4,16 +4,17 @@
 // immediate win when another column is safe, and prefer a drop that grows
 // its own line. Kept apart from the screen so it can be tested.
 
-import { applyMove, COLS, ROWS, other, type Board, type Player } from './connect4'
+import { applyMove, dimsFor, other, type Board, type Player } from './connect4'
 import type { Difficulty } from './difficulty'
 
 // The columns that can still take a disc, closest to the middle first.
 export function playableColumns(board: Board): number[] {
-  const center = (COLS - 1) / 2
-  return Array.from({ length: COLS }, (_, col) => col)
+  const { rows, cols } = dimsFor(board)
+  const center = (cols - 1) / 2
+  return Array.from({ length: cols }, (_, col) => col)
     .filter((col) => {
-      for (let r = ROWS - 1; r >= 0; r--) {
-        if (board[r * COLS + col] === null) return true
+      for (let r = rows - 1; r >= 0; r--) {
+        if (board[r * cols + col] === null) return true
       }
       return false
     })
@@ -32,17 +33,18 @@ function winningColumn(board: Board, player: Player): number | null {
 // The longest run of `board[index]`'s player through that cell (1 when the
 // cell is empty or alone): used by the savy pick to spot a grown line.
 function runLength(board: Board, index: number): number {
+  const { rows, cols } = dimsFor(board)
   const player = board[index]
   if (player === null) return 0
-  const row = Math.floor(index / COLS)
-  const col = index % COLS
+  const row = Math.floor(index / cols)
+  const col = index % cols
   let best = 1
   for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]] as const) {
     let count = 1
     for (const sign of [1, -1]) {
       let r = row + dr * sign
       let c = col + dc * sign
-      while (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r * COLS + c] === player) {
+      while (r >= 0 && r < rows && c >= 0 && c < cols && board[r * cols + c] === player) {
         count += 1
         r += dr * sign
         c += dc * sign
@@ -55,8 +57,9 @@ function runLength(board: Board, index: number): number {
 
 // Where a drop in `col` would land, or -1 when the column is full.
 function landingRow(board: Board, col: number): number {
-  for (let r = ROWS - 1; r >= 0; r--) {
-    if (board[r * COLS + col] === null) return r
+  const { rows, cols } = dimsFor(board)
+  for (let r = rows - 1; r >= 0; r--) {
+    if (board[r * cols + col] === null) return r
   }
   return -1
 }
@@ -68,13 +71,14 @@ function landingRow(board: Board, col: number): number {
 // immediate human win — filling a cell only removes options — so there is no
 // "unsafe column" to filter out here.)
 function savyColumn(board: Board, computer: Player, options: number[]): number {
+  const { cols } = dimsFor(board)
   const growing = options.filter((col) => {
     const row = landingRow(board, col)
     const outcome = applyMove(board, col, computer)
-    return outcome !== null && row >= 0 && runLength(outcome.board, row * COLS + col) >= 3
+    return outcome !== null && row >= 0 && runLength(outcome.board, row * cols + col) >= 3
   })
   const candidates = growing.length > 0 ? growing : options
-  const center = (COLS - 1) / 2
+  const center = (cols - 1) / 2
   const nearest = Math.min(...candidates.map((col) => Math.abs(col - center)))
   const near = candidates.filter((col) => Math.abs(col - center) <= nearest + 1)
   return near[Math.floor(Math.random() * near.length)] ?? candidates[0]
@@ -93,7 +97,7 @@ export function computerColumn(board: Board, computer: Player, difficulty: Diffi
   if (difficulty === 'savy') return savyColumn(board, computer, options)
   // 3. Otherwise drop somewhere near the middle: a random pick among the
   //    most central free columns, so games are not identical every time.
-  const center = (COLS - 1) / 2
+  const center = (dimsFor(board).cols - 1) / 2
   const nearest = Math.min(...options.map((col) => Math.abs(col - center)))
   const near = options.filter((col) => Math.abs(col - center) <= nearest + 1)
   return near[Math.floor(Math.random() * near.length)] ?? options[0]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, formatClock, isBoardFull, lastLandedCell, other, shouldBuzz, similarColors, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, lastLandedCell, other, shouldBuzz, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -239,5 +239,84 @@ describe('lastLandedCell', () => {
 
   it('returns null for an empty column', () => {
     expect(lastLandedCell(emptyBoard(), 0)).toBeNull()
+  })
+})
+
+describe('super board (10 x 8)', () => {
+  // The super board is 10 columns x 8 rows = 80 cells: index = row * 10 + col.
+  it('emptyBoard builds 80 empty cells', () => {
+    const board = emptyBoard('super')
+    expect(board).toHaveLength(SUPER_CELLS)
+    expect(board.every((cell) => cell === null)).toBe(true)
+  })
+
+  it('dimsFor reads the dimensions from the board length', () => {
+    expect(dimsFor(emptyBoard())).toEqual({ rows: 6, cols: 7 })
+    expect(dimsFor(emptyBoard('super'))).toEqual({ rows: 8, cols: 10 })
+  })
+
+  it('sizeOfCells reads the size from the board length', () => {
+    expect(sizeOfCells(emptyBoard())).toBe('standard')
+    expect(sizeOfCells(emptyBoard('super'))).toBe('super')
+  })
+
+  it('applyMove drops into the lowest empty cell of an 8-row column', () => {
+    const out = applyMove(emptyBoard('super'), 0, 0)
+    expect(out).not.toBeNull()
+    expect(out!.board[7 * 10 + 0]).toBe(0)
+    expect(out!.status).toBe('playing')
+    expect(out!.nextTurn).toBe(1)
+    // The next drop in the column stacks on top of it.
+    const stacked = applyMove(out!.board, 0, 1)
+    expect(stacked!.board[6 * 10 + 0]).toBe(1)
+  })
+
+  it('rejects a full column or a column off the super board', () => {
+    const board = emptyBoard('super')
+    // Fill column 9 (indices 7, 17, ..., 77) completely.
+    for (let r = 0; r < 8; r++) board[r * 10 + 9] = r % 2 === 0 ? 0 : 1
+    expect(applyMove(board, 9, 0)).toBeNull()
+    expect(applyMove(board, 10, 0)).toBeNull()
+  })
+
+  it('wins with four across the bottom row', () => {
+    const board = emptyBoard('super')
+    board[7 * 10 + 0] = 0
+    board[7 * 10 + 1] = 0
+    board[7 * 10 + 2] = 0
+    const out = applyMove(board, 3, 0)
+    expect(out!.status).toBe('won')
+    expect(out!.winner).toBe(0)
+    expect(out!.winLine).toEqual([70, 71, 72, 73])
+  })
+
+  it('wins with four down a column', () => {
+    const board = emptyBoard('super')
+    board[4 * 10 + 5] = 1
+    board[5 * 10 + 5] = 1
+    board[6 * 10 + 5] = 1
+    const out = applyMove(board, 5, 1)
+    expect(out!.status).toBe('won')
+    expect(out!.winner).toBe(1)
+    expect(out!.winLine).toEqual([45, 55, 65, 75])
+  })
+
+  it('wins with four on a diagonal', () => {
+    // The down-right diagonal through (4,4), (5,5), (6,6); the drop at
+    // column 7 lands at (7,7) and completes it.
+    const board = emptyBoard('super')
+    board[4 * 10 + 4] = 0
+    board[5 * 10 + 5] = 0
+    board[6 * 10 + 6] = 0
+    const out = applyMove(board, 7, 0)
+    expect(out!.status).toBe('won')
+    expect(out!.winLine).toEqual([44, 55, 66, 77])
+  })
+
+  it('lastLandedCell scans the 8 rows of a column', () => {
+    const board = emptyBoard('super')
+    board[7 * 10 + 5] = 0
+    expect(lastLandedCell(board, 5)).toBe(75)
+    expect(lastLandedCell(board, 6)).toBeNull()
   })
 })

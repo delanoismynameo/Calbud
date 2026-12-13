@@ -1,10 +1,36 @@
 // Connect Four rules, kept apart from the screen so they can be tested.
-// The board is 42 cells, row-major: index = row * COLS + col, row 0 is the top.
-// A cell holds 0 (player one), 1 (player two) or null (empty).
+// The board is row-major: index = row * cols + col, row 0 is the top. A cell
+// holds 0 (player one), 1 (player two) or null (empty). There are two sizes:
+// the standard 7 x 6 board (42 cells) and the super 10 x 8 board (80 cells).
+// Everything derives its dimensions from the board's own length.
+
+import type { BoardSize } from './boardSize'
 
 export const ROWS = 6
 export const COLS = 7
 export const CELLS = ROWS * COLS
+
+// The super board: 10 columns x 8 rows = 80 cells.
+export const SUPER_ROWS = 8
+export const SUPER_COLS = 10
+export const SUPER_CELLS = SUPER_ROWS * SUPER_COLS
+
+export interface BoardDims {
+  rows: number
+  cols: number
+}
+
+// The board's dimensions: an 80-cell board is the super board, anything
+// else the standard 42-cell board.
+export function dimsFor(board: Board): BoardDims {
+  return board.length === SUPER_CELLS
+    ? { rows: SUPER_ROWS, cols: SUPER_COLS }
+    : { rows: ROWS, cols: COLS }
+}
+
+export function sizeOfCells(cells: Board): BoardSize {
+  return cells.length === SUPER_CELLS ? 'super' : 'standard'
+}
 
 export type Player = 0 | 1
 export type Cell = Player | null
@@ -90,8 +116,8 @@ export function discGradient(hex: string): string | null {
   return `radial-gradient(circle at 33% 28%, ${hsl(22)} 8%, ${hsl(0)} 55%, ${hsl(-18)})`
 }
 
-export function emptyBoard(): Board {
-  return Array<Cell>(CELLS).fill(null)
+export function emptyBoard(size: BoardSize = 'standard'): Board {
+  return Array<Cell>(size === 'super' ? SUPER_CELLS : CELLS).fill(null)
 }
 
 // A chess-style clock for the game: every player starts with `seconds`,
@@ -133,7 +159,8 @@ export function isBoardFull(board: Board): boolean {
 // Every run of 4+ equal cells through (row, col), or null. Only the run that
 // holds the last move matters after a drop, but a full scan is handy in tests.
 export function findWinLine(board: Board, row: number, col: number): number[] | null {
-  const player = board[row * COLS + col]
+  const { rows, cols } = dimsFor(board)
+  const player = board[row * cols + col]
   if (player === null) return null
   const directions = [
     [0, 1], // across
@@ -142,13 +169,13 @@ export function findWinLine(board: Board, row: number, col: number): number[] | 
     [1, -1], // down-left diagonal
   ]
   for (const [dr, dc] of directions) {
-    const line = [row * COLS + col]
+    const line = [row * cols + col]
     for (const sign of [1, -1]) {
       let r = row + dr * sign
       let c = col + dc * sign
-      while (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r * COLS + c] === player) {
-        if (sign === 1) line.push(r * COLS + c)
-        else line.unshift(r * COLS + c)
+      while (r >= 0 && r < rows && c >= 0 && c < cols && board[r * cols + c] === player) {
+        if (sign === 1) line.push(r * cols + c)
+        else line.unshift(r * cols + c)
         r += dr * sign
         c += dc * sign
       }
@@ -160,17 +187,18 @@ export function findWinLine(board: Board, row: number, col: number): number[] | 
 
 // Drop a disc for `player` in `col`. Null when the column is full.
 export function applyMove(board: Board, col: number, player: Player): MoveOutcome | null {
-  if (col < 0 || col >= COLS) return null
+  const { rows, cols } = dimsFor(board)
+  if (col < 0 || col >= cols) return null
   let row = -1
-  for (let r = ROWS - 1; r >= 0; r--) {
-    if (board[r * COLS + col] === null) {
+  for (let r = rows - 1; r >= 0; r--) {
+    if (board[r * cols + col] === null) {
       row = r
       break
     }
   }
   if (row < 0) return null
   const next = [...board]
-  next[row * COLS + col] = player
+  next[row * cols + col] = player
   const winLine = findWinLine(next, row, col)
   const status: GameStatus = winLine ? 'won' : isBoardFull(next) ? 'draw' : 'playing'
   return {
@@ -186,8 +214,9 @@ export function applyMove(board: Board, col: number, player: Player): MoveOutcom
 // bottom, so the topmost filled cell is the freshest one; null when the
 // column has no discs.
 export function lastLandedCell(board: Board, col: number): number | null {
-  for (let r = 0; r < ROWS; r += 1) {
-    const i = r * COLS + col
+  const { rows, cols } = dimsFor(board)
+  for (let r = 0; r < rows; r += 1) {
+    const i = r * cols + col
     if (board[i] !== null) return i
   }
   return null

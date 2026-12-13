@@ -11,8 +11,8 @@ import type { Difficulty } from './difficulty'
 
 // Savy: the score of one sow from the computer's point of view.
 function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player, extraTurn: boolean, status: MancalaStatus, winner: Player | null): number {
-  const mine = outcomeBoard[storeOf(computer)] - board[storeOf(computer)]
-  const theirs = outcomeBoard[opponentStoreOf(computer)] - board[opponentStoreOf(computer)]
+  const mine = outcomeBoard[storeOf(board, computer)] - board[storeOf(board, computer)]
+  const theirs = outcomeBoard[opponentStoreOf(board, computer)] - board[opponentStoreOf(board, computer)]
   let score = mine - theirs
   if (extraTurn) score += 2
   if (status === 'finished') {
@@ -24,7 +24,7 @@ function savyScore(board: MancalaBoard, outcomeBoard: number[], computer: Player
 
 // The pit the computer sows, or null when it has no seeds left.
 export function computerPit(board: MancalaBoard, computer: Player, difficulty: Difficulty = 'chill'): number | null {
-  const options = pitsOf(computer).filter((pit) => board[pit] > 0)
+  const options = pitsOf(board, computer).filter((pit) => board[pit] > 0)
   if (options.length === 0) return null
   if (difficulty === 'savy') {
     // Score every sow, then pick randomly among the best so games are not

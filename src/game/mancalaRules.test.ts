@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyMancalaMove,
   emptyMancalaBoard,
+  mancalaConfig,
   mancalaScores,
   mancalaSowPath,
   needsRemoteSowAnimation,
@@ -9,7 +10,9 @@ import {
   other,
   pitsOf,
   sideEmpty,
+  sizeOfBoard,
   storeOf,
+  SUPER_MANCALA_SLOTS,
 } from './mancalaRules'
 
 describe('board helpers', () => {
@@ -18,16 +21,17 @@ describe('board helpers', () => {
     expect(board).toHaveLength(14)
     expect(board[6]).toBe(0)
     expect(board[13]).toBe(0)
-    for (const i of [...pitsOf(0), ...pitsOf(1)]) expect(board[i]).toBe(4)
+    for (const i of [...pitsOf(board, 0), ...pitsOf(board, 1)]) expect(board[i]).toBe(4)
   })
 
   it('maps players to the right pits and stores', () => {
-    expect(pitsOf(0)).toEqual([0, 1, 2, 3, 4, 5])
-    expect(pitsOf(1)).toEqual([7, 8, 9, 10, 11, 12])
-    expect(storeOf(0)).toBe(6)
-    expect(storeOf(1)).toBe(13)
-    expect(opponentStoreOf(0)).toBe(13)
-    expect(opponentStoreOf(1)).toBe(6)
+    const board = emptyMancalaBoard()
+    expect(pitsOf(board, 0)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(pitsOf(board, 1)).toEqual([7, 8, 9, 10, 11, 12])
+    expect(storeOf(board, 0)).toBe(6)
+    expect(storeOf(board, 1)).toBe(13)
+    expect(opponentStoreOf(board, 0)).toBe(13)
+    expect(opponentStoreOf(board, 1)).toBe(6)
     expect(other(0)).toBe(1)
     expect(other(1)).toBe(0)
   })
@@ -184,5 +188,74 @@ describe('needsRemoteSowAnimation', () => {
 
   it('is false when the game just finished', () => {
     expect(needsRemoteSowAnimation(lm, 0, null, 't1', 'finished')).toBe(false)
+  })
+})
+
+describe('super board (8 pits a side, 6 seeds)', () => {
+  it('emptyMancalaBoard builds 18 slots with 6 seeds and empty stores', () => {
+    const board = emptyMancalaBoard('super')
+    expect(board).toHaveLength(SUPER_MANCALA_SLOTS)
+    for (let i = 0; i < 8; i++) expect(board[i]).toBe(6)
+    for (let i = 9; i < 17; i++) expect(board[i]).toBe(6)
+    expect(board[8]).toBe(0)
+    expect(board[17]).toBe(0)
+  })
+
+  it('mancalaConfig and sizeOfBoard read the layout from the board', () => {
+    expect(mancalaConfig(emptyMancalaBoard())).toEqual({ pits: 6, seeds: 4 })
+    expect(mancalaConfig(emptyMancalaBoard('super'))).toEqual({ pits: 8, seeds: 6 })
+    expect(sizeOfBoard(emptyMancalaBoard())).toBe('standard')
+    expect(sizeOfBoard(emptyMancalaBoard('super'))).toBe('super')
+  })
+
+  it('maps players to the super pits and stores', () => {
+    const s = emptyMancalaBoard('super')
+    expect(pitsOf(s, 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    expect(pitsOf(s, 1)).toEqual([9, 10, 11, 12, 13, 14, 15, 16])
+    expect(storeOf(s, 0)).toBe(8)
+    expect(storeOf(s, 1)).toBe(17)
+    expect(opponentStoreOf(s, 0)).toBe(17)
+    expect(opponentStoreOf(s, 1)).toBe(8)
+  })
+
+  it('grants an extra turn when the last seed lands in the super store', () => {
+    // Six seeds from pit 2 land in 3, 4, 5, 6, 7 and the store at 8. The
+    // stray seeds on both sides keep the game from ending.
+    const board = Array<number>(18).fill(0)
+    board[0] = 1
+    board[2] = 6
+    board[10] = 6
+    const out = applyMancalaMove(board, 2, 0)!
+    expect(out.nextTurn).toBe(0)
+    expect(out.status).toBe('playing')
+    expect(out.board[8]).toBe(1)
+    expect(out.board[2]).toBe(0)
+    for (const i of [3, 4, 5, 6, 7]) expect(out.board[i]).toBe(1)
+  })
+
+  it('sows through the own store and skips the opponent store', () => {
+    // Player two sows pit 16: the seed order is store 17, then pits 0-4;
+    // the opponent store at 8 must never appear.
+    const board = Array<number>(18).fill(0)
+    board[9] = 1
+    board[16] = 6
+    const path = mancalaSowPath(board, 16, 1)!
+    expect(path.slots).toEqual([17, 0, 1, 2, 3, 4])
+    expect(path.slots).not.toContain(8)
+  })
+
+  it('sweeps the sides and scores when a side runs out', () => {
+    // Player one's last seed sows pit 7 into their own store at 8, emptying
+    // their side; the sweep moves player two's six seeds into store 17.
+    const board = Array<number>(18).fill(0)
+    board[7] = 1
+    board[9] = 6
+    const out = applyMancalaMove(board, 7, 0)!
+    expect(out.status).toBe('finished')
+    expect(out.winner).toBe(1)
+    expect(out.board[8]).toBe(1)
+    expect(out.board[17]).toBe(6)
+    for (const i of [...pitsOf(out.board, 0), ...pitsOf(out.board, 1)]) expect(out.board[i]).toBe(0)
+    expect(mancalaScores(out.board)).toEqual([1, 6])
   })
 })

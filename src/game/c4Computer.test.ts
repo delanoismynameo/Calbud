@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COLS, ROWS, type Board, type Player } from './connect4'
+import { COLS, emptyBoard, ROWS, type Board, type Player } from './connect4'
 import { computerColumn, playableColumns } from './c4Computer'
 
 // A board helper: set single cells by (row, col), row 0 is the top.
@@ -87,5 +87,58 @@ describe('computerColumn (savy)', () => {
       if (col === null) expect.fail('computer found no column')
       expect(Math.abs(col - 3)).toBeLessThanOrEqual(1)
     }
+  })
+})
+
+describe('computer play on the super board (10 x 8)', () => {
+  it('lists all 10 free columns closest to the middle first', () => {
+    const cols = playableColumns(emptyBoard('super'))
+    expect(cols).toHaveLength(10)
+    // The middle of a 10-column board falls between columns 4 and 5.
+    expect(new Set([cols[0], cols[1]])).toEqual(new Set([4, 5]))
+  })
+
+  it('drops a completely full column', () => {
+    const board = emptyBoard('super')
+    for (let r = 0; r < 8; r++) board[r * 10 + 0] = r % 2 === 0 ? 0 : 1
+    const cols = playableColumns(board)
+    expect(cols).toHaveLength(9)
+    expect(cols).not.toContain(0)
+  })
+
+  it('takes the win on the super board', () => {
+    // Computer (1) has three across the bottom: columns 0-2, win at 3.
+    const board = emptyBoard('super')
+    board[7 * 10 + 0] = 1
+    board[7 * 10 + 1] = 1
+    board[7 * 10 + 2] = 1
+    expect(computerColumn(board, 1, 'chill')).toBe(3)
+  })
+
+  it('blocks the human win on the super board', () => {
+    // Human (0) threatens column 3; the computer has no win of its own.
+    const board = emptyBoard('super')
+    board[7 * 10 + 0] = 0
+    board[7 * 10 + 1] = 0
+    board[7 * 10 + 2] = 0
+    expect(computerColumn(board, 1, 'chill')).toBe(3)
+  })
+
+  it('plays near the middle of the 10 columns on an empty board', () => {
+    const board = emptyBoard('super')
+    for (let i = 0; i < 20; i++) {
+      const col = computerColumn(board, 1, 'chill')
+      if (col === null) expect.fail('computer found no column')
+      expect(col).toBeGreaterThanOrEqual(0)
+      expect(col).toBeLessThanOrEqual(9)
+      expect(Math.abs(col - 4.5)).toBeLessThanOrEqual(1.5)
+    }
+  })
+
+  it('savy finds a column on the super board too', () => {
+    const col = computerColumn(emptyBoard('super'), 1, 'savy')
+    expect(col).not.toBeNull()
+    expect(col!).toBeGreaterThanOrEqual(0)
+    expect(col!).toBeLessThanOrEqual(9)
   })
 })

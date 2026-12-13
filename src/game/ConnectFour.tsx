@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, lastLandedCell, other, ROWS, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, CELLS, C4_PALETTE, defaultGameColors, discGradient, dimsFor, emptyBoard, formatClock, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { BoardSizePicker } from './BoardSizePicker'
+import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
@@ -32,6 +34,8 @@ const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-c4-mode'
+// The board size this device starts new games with, remembered across reloads.
+const SIZE_KEY = 'calbud-c4-size'
 const localKey = (householdId: string) => `calbud-c4-local-${householdId}`
 
 // This device's game against the computer, kept in localStorage.
@@ -65,7 +69,7 @@ interface C4View {
 
 const isCells = (value: unknown): value is Board =>
   Array.isArray(value) &&
-  value.length === ROWS * COLS &&
+  (value.length === CELLS || value.length === SUPER_CELLS) &&
   value.every((cell) => cell === null || cell === 0 || cell === 1)
 
 const isLocalC4 = (value: unknown): value is LocalC4 =>
@@ -100,6 +104,13 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  // The board size this device starts new games with (standard 7 x 6 or
+  // super 10 x 8), remembered across reloads.
+  const [boardSizePref, setBoardSizePref] = useState<BoardSize>(() => loadBoardSize(SIZE_KEY))
+  const pickBoardSize = (size: BoardSize) => {
+    setBoardSizePref(size)
+    saveBoardSize(SIZE_KEY, size)
+  }
   // How hard the computer plays (shared by both mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
   // Whether the partner's phone is on the household presence channel.
@@ -162,6 +173,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // The clock can only be chosen at the start of a match: before the first
   // disc lands. Changing it mid-game would reset both clocks.
   const boardEmpty = view ? view.cells.every((cell) => cell === null) : true
+  // The dimensions the board draws with: dimsFor reads them from the board's
+  // own length (the super board is 10 x 8, the standard 7 x 6).
+  const boardDims = dimsFor(view?.cells ?? [])
   // A game already under way: "New game" asks first, so a stray tap never
   // wipes a live board. "Play again" after a finished game needs no ask.
   const midGame = view ? view.status === 'playing' && !boardEmpty : false
@@ -250,7 +264,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         status: outcome.status,
         winner: outcome.winner,
         winLine: outcome.winLine,
-        lastMove: landed >= 0 ? { col: landed % COLS, player: mover } : prev.lastMove,
+        lastMove: landed >= 0 ? { col: landed % dimsFor(prev.cells).cols, player: mover } : prev.lastMove,
         wins: [
           prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
           prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
@@ -263,7 +277,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
   const startLocalGame = () => {
     const next: LocalC4 = {
-      cells: emptyBoard(),
+      cells: emptyBoard(boardSizePref),
       turn: 0,
       status: 'playing',
       winner: null,
@@ -301,7 +315,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const next: Connect4Game = {
       household_id: householdId,
       player_one: me.id,
-      cells: emptyBoard(),
+      cells: emptyBoard(boardSizePref),
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -363,7 +377,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       // The next game starts with the other side, so neither goes first twice.
       const nextStarter = other(local.startedBy)
       const next: LocalC4 = {
-        cells: emptyBoard(),
+        cells: emptyBoard(sizeOfCells(local.cells)),
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -381,7 +395,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const nextStarter = other(game.started_by)
     const next: Connect4Game = {
       ...game,
-      cells: emptyBoard(),
+      cells: emptyBoard(sizeOfCells(game.cells)),
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -512,6 +526,23 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </div>
             <p className="text-xs text-muted">Chill plays the friendly basics. Savy grows its own lines and plays to win.</p>
           </div>
+          <div className="mt-4 space-y-2">
+            <p className="text-sm font-semibold text-ink">Board size</p>
+            <BoardSizePicker
+              value={boardSizePref}
+              onPick={(size) => {
+                pickBoardSize(size)
+                // An untouched board switches over right away; a live game
+                // keeps its size until the next one starts.
+                if (local && local.cells.every((cell) => cell === null)) {
+                  const next: LocalC4 = { ...local, cells: emptyBoard(size) }
+                  setLocal(next)
+                  saveLocalGame(localKey(householdId), next)
+                }
+              }}
+              hint="Applies when you start a game; an empty board switches over right away."
+            />
+          </div>
           {local && local.status === 'playing' && (
             <div className="mt-4 space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -526,6 +557,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           {mode === 'computer' ? (
             <>
               <p className="text-muted">A quick game against the computer. Wins here stay on this device and never count toward the household tallies.</p>
+              <BoardSizePicker
+                value={boardSizePref}
+                onPick={pickBoardSize}
+                hint="Standard is a 7 x 6 board. Super is a 10 x 8 board."
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -537,6 +573,11 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           ) : (
             <>
               <p className="text-muted">Play Connect Four with {partner.display_name}. Every drop syncs to their phone right away.</p>
+              <BoardSizePicker
+                value={boardSizePref}
+                onPick={pickBoardSize}
+                hint="Standard is a 7 x 6 board. Super is a 10 x 8 board."
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -604,11 +645,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           </div>
 
           <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5">
-            <div className="grid grid-cols-7 gap-1.5">
-              {Array.from({ length: ROWS * COLS }, (_, i) => {
-                const col = i % COLS
-                const row = Math.floor(i / COLS)
-                const cell = view.cells[i]
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${boardDims.cols}, minmax(0, 1fr))` }}>
+              {view.cells.map((cell, i) => {
+                const col = i % boardDims.cols
+                const row = Math.floor(i / boardDims.cols)
                 const inWinLine = view.win_line?.includes(i) ?? false
                 // Once a line wins, the other discs fade back so the winning
                 // line reads first.
@@ -682,6 +722,24 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Board size</p>
+                <BoardSizePicker
+                  value={sizeOfCells(game.cells)}
+                  onPick={(size) => {
+                    pickBoardSize(size)
+                    // Like the clock, the size can only change before the
+                    // first disc: the new empty board is saved for both phones.
+                    if (boardEmpty) {
+                      void persist({ ...game, cells: emptyBoard(size), updated_at: new Date().toISOString() }, 'Could not change the board size. Try again.')
+                    }
+                  }}
+                  disabled={busy || !boardEmpty}
+                  hint={boardEmpty
+                    ? 'Super is a 10 x 8 board. The size locks in with the first disc.'
+                    : 'The board size is locked once the first disc drops.'}
+                />
+              </div>
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Disc colors</p>
                 {([0, 1] as Player[]).map((player) => (
