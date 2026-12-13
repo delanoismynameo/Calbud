@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, formatClock, isBoardFull, other, shouldBuzz, similarColors, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultGameColors, discGradient, emptyBoard, findWinLine, formatClock, isBoardFull, lastLandedCell, other, shouldBuzz, similarColors, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -220,5 +220,24 @@ describe('shouldBuzz', () => {
     expect(shouldBuzz(0, 0)).toBe(false)
     expect(shouldBuzz(null, 0)).toBe(false)
     expect(shouldBuzz(0, null)).toBe(false)
+  })
+})
+
+describe('lastLandedCell', () => {
+  it('returns the topmost disc of the column — the one that landed last', () => {
+    // Column 3: player 0 drops first (bottom), player 1 on top of it.
+    let board = play(emptyBoard(), 3, 0)
+    board = play(board, 3, 1)
+    // The freshest disc is the top one (row 4), not the bottom one (row 5).
+    expect(lastLandedCell(board, 3)).toBe(4 * COLS + 3)
+  })
+
+  it('returns the only disc of a column with one drop', () => {
+    const board = play(emptyBoard(), 2, 1)
+    expect(lastLandedCell(board, 2)).toBe(5 * COLS + 2)
+  })
+
+  it('returns null for an empty column', () => {
+    expect(lastLandedCell(emptyBoard(), 0)).toBeNull()
   })
 })

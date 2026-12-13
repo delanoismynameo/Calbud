@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, other, ROWS, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, C4_PALETTE, COLS, defaultGameColors, discGradient, emptyBoard, formatClock, lastLandedCell, other, ROWS, similarColors, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player } from './connect4'
 import { computerColumn } from './c4Computer'
 import { notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
 import { useConnect4Game } from './useConnect4Game'
@@ -162,20 +162,20 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // The clock can only be chosen at the start of a match: before the first
   // disc lands. Changing it mid-game would reset both clocks.
   const boardEmpty = view ? view.cells.every((cell) => cell === null) : true
+  // A game already under way: "New game" asks first, so a stray tap never
+  // wipes a live board. "Play again" after a finished game needs no ask.
+  const midGame = view ? view.status === 'playing' && !boardEmpty : false
+  // The "New game" confirm step (two taps, like ResignButton).
+  const [confirmNewGame, setConfirmNewGame] = useState(false)
 
-  // The cell the last disc landed in, to wear a gold ring while the game
+  // The cell the last disc landed in, to wear a light ring while the game
   // runs: the freshest move to spot when you come back to a game that moved
   // while you were away. Discs stack from the bottom, so the topmost disc in
-  // the recorded column is the one that landed.
+  // the recorded column is the one that landed (lastLandedCell in connect4.ts).
   const lastMove = view?.last_move ?? null
-  const lastDiscCell = (() => {
-    if (!view || !lastMove || view.status !== 'playing') return null
-    for (let r = ROWS - 1; r >= 0; r -= 1) {
-      const i = r * COLS + lastMove.col
-      if (view.cells[i] !== null) return i
-    }
-    return null
-  })()
+  const lastDiscCell = view && lastMove && view.status === 'playing'
+    ? lastLandedCell(view.cells, lastMove.col)
+    : null
 
   // Disc colors: a color picked in the game wins; otherwise the two people's
   // Calbud colors, or red/blue when those are too similar to tell apart.
@@ -228,6 +228,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => window.clearInterval(id)
   }, [view?.status, view?.timer])
+
+  // The "New game" confirm only exists while the board is live: drop it if
+  // the game ends or resets underneath it.
+  useEffect(() => {
+    if (!midGame) setConfirmNewGame(false)
+  }, [midGame])
 
   // The computer game lives on this device only: apply one move to it and
   // remember it, so it survives a reload. Nothing here touches the shared row.
@@ -638,13 +644,40 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
           </div>
 
           <div className="text-center">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { void newGame() }}
-              className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-              {view.status === 'playing' ? 'New game' : 'Play again'}
-            </button>
+            {midGame && confirmNewGame ? (
+              <div className="space-y-1.5">
+                <p className="text-sm text-ink">Start a new game and clear this board?</p>
+                <div className="flex justify-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => { setConfirmNewGame(false); void newGame() }}
+                    className="px-3 py-1.5 rounded-xl border-2 border-danger bg-card text-danger text-sm font-bold shadow-card disabled:opacity-60">
+                    Yes, new game
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => { setConfirmNewGame(false) }}
+                    className="px-3 py-1.5 rounded-xl border border-line bg-card text-ink text-sm font-bold shadow-card disabled:opacity-60">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  // Mid-game asks first; a finished game or an empty board
+                  // starts right away.
+                  if (midGame) { setConfirmNewGame(true); return }
+                  void newGame()
+                }}
+                className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                {view.status === 'playing' ? 'New game' : 'Play again'}
+              </button>
+            )}
           </div>
 
           {showOptions && mode === 'partner' && game && (

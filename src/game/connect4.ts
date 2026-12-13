@@ -181,3 +181,14 @@ export function applyMove(board: Board, col: number, player: Player): MoveOutcom
     winLine,
   }
 }
+
+// The cell of the disc that landed last in a column. Discs stack from the
+// bottom, so the topmost filled cell is the freshest one; null when the
+// column has no discs.
+export function lastLandedCell(board: Board, col: number): number | null {
+  for (let r = 0; r < ROWS; r += 1) {
+    const i = r * COLS + col
+    if (board[i] !== null) return i
+  }
+  return null
+}
