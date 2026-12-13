@@ -11,7 +11,7 @@ import { gameOutcome } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 import { useGameMode, type GameMode } from './gameMode'
 import { useGameSave } from './useGameSave'
-import { useTurnAlerts, AlertsPanel } from './turnAlerts'
+import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
 import GameResult from './GameResult'
@@ -84,9 +84,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const { session } = useAuth()
   const { game, loading, error } = useConnect4Game(householdId)
   const { busy, saveError, persist } = useGameSave(['connect4', householdId], saveConnect4Game)
-  const [showColors, setShowColors] = useState(false)
-  const [showTimer, setShowTimer] = useState(false)
-  const [showAlerts, setShowAlerts] = useState(false)
+  const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
   // The computer game lives on this device only, in localStorage.
@@ -225,12 +223,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     saveLocalGame(localKey(householdId), next)
   }
 
-  // Switching mode closes the panels: they belong to the partner game.
+  // Switching mode closes the Options panel: it belongs to the partner game.
   const changeMode = (next: GameMode) => {
     switchMode(next)
-    setShowColors(false)
-    setShowTimer(false)
-    setShowAlerts(false)
+    setShowOptions(false)
   }
 
   // The computer's turn: think for a moment, then drop. This game never
@@ -394,24 +390,16 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3">
-        <div className="flex items-center gap-3">
-          {backButton}
-          <h1 className="flex-1 text-center text-2xl font-extrabold text-ink">Connect Four</h1>
-        </div>
-        <div className="flex items-center justify-end gap-1.5">
-          {mode === 'partner' && game && (
-            <>
-              <GameChip label="Colors" expanded={showColors} onClick={() => { setShowColors(!showColors) }} />
-              <GameChip label="Timer" expanded={showTimer} onClick={() => { setShowTimer(!showTimer) }} />
-              <GameChip label="Alerts" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
-            </>
-          )}
-          <GameChip
-            label={mode === 'partner' ? 'vs Computer' : 'With partner'}
-            onClick={() => { changeMode(mode === 'partner' ? 'computer' : 'partner') }}
-          />
-        </div>
+      <div className="flex items-center gap-2">
+        {backButton}
+        {mode === 'partner' && game && (
+          <GameChip label="•••" ariaLabel="Options" expanded={showOptions} onClick={() => { setShowOptions(!showOptions) }} />
+        )}
+        <GameChip
+          label={mode === 'partner' ? 'vs Computer' : 'With partner'}
+          onClick={() => { changeMode(mode === 'partner' ? 'computer' : 'partner') }}
+        />
+        <h1 className="ml-auto text-lg sm:text-2xl font-extrabold text-ink">Connect Four</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
 
@@ -540,72 +528,71 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             </button>
           </div>
 
-          {showColors && mode === 'partner' && game && (
-            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
-              <p className="text-sm font-semibold text-ink">Disc colors</p>
-              {([0, 1] as Player[]).map((player) => (
-                <div key={player} className="flex items-center gap-2">
-                  <span className="text-sm text-muted w-20 shrink-0">
-                    {player === myPlayer ? 'You' : partner.display_name}
-                  </span>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {C4_PALETTE.map((color) => {
-                      const picked = game.colors[player] === color
-                      return (
-                        <button
-                          key={color}
-                          type="button"
-                          disabled={busy}
-                          aria-label={`Set ${player === myPlayer ? 'your' : partner.display_name + "'s"} disc color to ${color}`}
-                          aria-pressed={picked}
-                          onClick={() => { void pickColor(player, color) }}
-                          className={`w-6 h-6 rounded-full border-2 border-ink disabled:opacity-60 ${picked ? 'ring-2 ring-ink' : ''}`}
-                          style={{ backgroundColor: color }}
-                        />
-                      )
-                    })}
+          {showOptions && mode === 'partner' && game && (
+            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Disc colors</p>
+                {([0, 1] as Player[]).map((player) => (
+                  <div key={player} className="flex items-center gap-2">
+                    <span className="text-sm text-muted w-20 shrink-0">
+                      {player === myPlayer ? 'You' : partner.display_name}
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {C4_PALETTE.map((color) => {
+                        const picked = game.colors[player] === color
+                        return (
+                          <button
+                            key={color}
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Set ${player === myPlayer ? 'your' : partner.display_name + "'s"} disc color to ${color}`}
+                            aria-pressed={picked}
+                            onClick={() => { void pickColor(player, color) }}
+                            className={`w-6 h-6 rounded-full border-2 border-ink disabled:opacity-60 ${picked ? 'ring-2 ring-ink' : ''}`}
+                            style={{ backgroundColor: color }}
+                          />
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {showTimer && mode === 'partner' && game && (
-            <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-2">
-              <p className="text-sm font-semibold text-ink">Game clock</p>
-              <div className="grid grid-cols-4 gap-1.5">
-                {TIMER_OPTIONS.map((minutes) => {
-                  const picked = game.timer === null ? minutes === null : game.timer.seconds === (minutes ?? 0) * 60
-                  return (
-                    <button
-                      key={String(minutes)}
-                      type="button"
-                      disabled={busy || !boardEmpty}
-                      aria-pressed={picked}
-                      onClick={() => { void setTimer(minutes) }}
-                      className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
-                      {minutes === null ? 'Off' : `${minutes} min`}
-                    </button>
-                  )
-                })}
+                ))}
               </div>
-              <p className="text-xs text-muted">
-                {boardEmpty
-                  ? "Each player's clock only runs on their turn. Run out of time and you lose."
-                  : "The clock is locked once the game starts. It can only be set before the first move."}
-              </p>
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-ink">Game clock</p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {TIMER_OPTIONS.map((minutes) => {
+                    const picked = game.timer === null ? minutes === null : game.timer.seconds === (minutes ?? 0) * 60
+                    return (
+                      <button
+                        key={String(minutes)}
+                        type="button"
+                        disabled={busy || !boardEmpty}
+                        aria-pressed={picked}
+                        onClick={() => { void setTimer(minutes) }}
+                        className={`px-2 py-1.5 rounded-xl border text-sm font-bold shadow-card disabled:opacity-60 ${picked ? 'bg-game-accent text-white border-game-accent' : 'bg-card text-ink border-line'}`}>
+                        {minutes === null ? 'Off' : `${minutes} min`}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-xs text-muted">
+                  {boardEmpty
+                    ? "Each player's clock only runs on their turn. Run out of time and you lose."
+                    : "The clock is locked once the game starts. It can only be set before the first move."}
+                </p>
+              </div>
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-ink">Turn alerts</p>
+                <AlertsSection
+                  soundOn={soundOn}
+                  pushEnabled={pushEnabled}
+                  pushBusy={pushBusy}
+                  pushNote={pushNote}
+                  onToggleSound={toggleSound}
+                  onTogglePush={() => { void togglePush() }}
+                />
+              </div>
             </div>
-          )}
-
-          {showAlerts && (
-            <AlertsPanel
-              soundOn={soundOn}
-              pushEnabled={pushEnabled}
-              pushBusy={pushBusy}
-              pushNote={pushNote}
-              onToggleSound={toggleSound}
-              onTogglePush={() => { void togglePush() }}
-            />
           )}
 
           {outcome && (

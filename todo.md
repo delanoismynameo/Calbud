@@ -3,6 +3,7 @@
 ## Quick wins (shared)
 
 - [x] 13. **Code health first** — extract the near-identical pieces from `ConnectFour.tsx` and `Mancala.tsx` (Alerts panel, `toggleSound`, `togglePush`, `persist`, mode chip, scorecard logic, ~150 duplicated lines) into shared components/hooks. Do this BEFORE adding features to both.
+- [x] 14. **One header for both games** — single row `[← Back] [••• Options] [mode]` with the game name right (`text-lg` on phones, `2xl` from 640px up). Connect Four's Options card folds disc colors, game clock and turn alerts into one panel; Mancala's ••• opens the Turn alerts card.
 - [ ] 1. **GameResult a11y + feel** (`GameResult.tsx`)
   - Autofocus "Play again", Escape closes, focus trap in the modal.
   - Win moment: confetti/sparkle burst or gold pulse on win.

@@ -71,12 +71,12 @@ interface AlertsPanelProps {
   onTogglePush: () => void
 }
 
-// The "Turn alerts" card: sound on your turn, and notifications when the app
-// is closed. Both game screens render the same one.
-export function AlertsPanel({ soundOn, pushEnabled, pushBusy, pushNote, onToggleSound, onTogglePush }: AlertsPanelProps) {
+// The two turn-alert toggles and any failed-write note, without a card around
+// them. Connect Four embeds these inside its Options card; Mancala gets the
+// full AlertsPanel below.
+export function AlertsSection({ soundOn, pushEnabled, pushBusy, pushNote, onToggleSound, onTogglePush }: AlertsPanelProps) {
   return (
-    <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-3">
-      <p className="text-sm font-semibold text-ink">Turn alerts</p>
+    <>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm text-ink">Sound on your turn</p>
@@ -105,6 +105,17 @@ export function AlertsPanel({ soundOn, pushEnabled, pushBusy, pushNote, onToggle
         </button>
       </div>
       {pushNote && <p className="text-xs text-danger">{pushNote}</p>}
+    </>
+  )
+}
+
+// The "Turn alerts" card: sound on your turn, and notifications when the app
+// is closed. Mancala renders this one directly.
+export function AlertsPanel(props: AlertsPanelProps) {
+  return (
+    <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-3">
+      <p className="text-sm font-semibold text-ink">Turn alerts</p>
+      <AlertsSection {...props} />
     </div>
   )
 }

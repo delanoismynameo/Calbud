@@ -506,13 +506,13 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       <div className="flex items-center gap-2">
         {backButton}
         {mode === 'partner' && game && (
-          <GameChip label="Alerts" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
+          <GameChip label="•••" ariaLabel="Options" expanded={showAlerts} onClick={() => { setShowAlerts(!showAlerts) }} />
         )}
         <GameChip
           label={mode === 'partner' ? 'vs Computer' : 'With partner'}
           onClick={() => { changeMode(mode === 'partner' ? 'computer' : 'partner') }}
         />
-        <h1 className="ml-auto text-2xl font-extrabold text-ink">Mancala</h1>
+        <h1 className="ml-auto text-lg sm:text-2xl font-extrabold text-ink">Mancala</h1>
       </div>
       {(error || saveError) && <p className="text-center text-danger">{error ?? saveError}</p>}
 
