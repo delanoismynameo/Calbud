@@ -95,6 +95,15 @@ export function defaultGameColors(calbudA: string, calbudB: string): [string, st
   return similarColors(calbudA, calbudB) ? [C4_PALETTE[0], C4_PALETTE[1]] : [calbudA, calbudB]
 }
 
+/** Orders the two default disc colors by who is player_one: index 0 is the
+    player_one person's color (or the palette pair when theirs are too
+    similar to tell apart). The pair handed in is already resolved by
+    defaultGameColors, so this only fixes WHICH side each color belongs
+    to — player 0 is player_one, which is not always "me". */
+export function defaultColorsOrdered(playerOneIsMe: boolean, calbudA: string, calbudB: string): [string, string] {
+  return playerOneIsMe ? [calbudA, calbudB] : [calbudB, calbudA]
+}
+
 function clampPct(n: number): number {
   return Math.max(0, Math.min(100, n))
 }

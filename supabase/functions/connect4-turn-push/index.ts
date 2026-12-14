@@ -5,7 +5,10 @@
 // and sends the notification when the opponent opted in.
 //
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
-// POST { household_id: string, game?: 'connect4' | 'mancala' } -> { sent: boolean }
+// POST { household_id: string, game?: 'connect4' | 'mancala', kind?: 'gameover' } -> { sent: boolean }
+// Without `kind`: the mover's "your turn" nudge (gated on the row's turn).
+// With kind 'gameover': a "the game ended" nudge whose message is derived
+// from the row itself (winner, tally, timeout) — never from the caller.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
@@ -30,7 +33,14 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 }
 
-interface GameRow { player_one: string; turn: number; status: string }
+interface GameRow {
+  player_one: string
+  turn: number
+  status: string
+  winner: number | null
+  wins_one: number
+  wins_two: number
+}
 
 // Same push services as the push_subscriptions check constraint (migration 20261103000001).
 const PUSH_HOST = /^(fcm\.googleapis\.com|web\.push\.apple\.com|([a-z0-9-]+\.)+push\.apple\.com|([a-z0-9-]+\.)+push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/
@@ -53,19 +63,20 @@ Deno.serve(async (req) => {
   const { data: { user } } = await authClient.auth.getUser(token)
   if (!user) return reply(401, { error: 'Sign in first' })
 
-  let body: { household_id?: unknown; game?: unknown }
+  let body: { household_id?: unknown; game?: unknown; kind?: unknown }
   try { body = await req.json() } catch { return reply(400, { error: 'Send JSON' }) }
   const householdId = typeof body.household_id === 'string' ? body.household_id : ''
   if (!householdId) return reply(400, { error: 'Send household_id' })
   // Shared by the mini games: 'mancala' reads mancala_games, anything else is
   // Connect Four (the default, so older clients keep working).
   const game = body.game === 'mancala' ? 'mancala' : 'connect4'
+  const kind = body.kind === 'gameover' ? 'gameover' : undefined
   const table = game === 'mancala' ? 'mancala_games' : 'connect4_games'
   const gameName = game === 'mancala' ? 'Mancala' : 'Connect Four'
 
   const { data: gameData } = await admin
     .from(table)
-    .select('player_one, turn, status')
+    .select('player_one, turn, status, winner, wins_one, wins_two')
     .eq('household_id', householdId)
     .maybeSingle()
   const active = gameData as GameRow | null
@@ -84,8 +95,31 @@ Deno.serve(async (req) => {
   const isPlayerOne = user.id === active.player_one
   const opponentId = isPlayerOne ? memberIds.find((id) => id !== user.id) : active.player_one
   if (!opponentId) return reply(400, { error: 'No opponent in this household' })
-  const opponentTurn = isPlayerOne ? 1 : 0
-  if (active.status !== 'playing' || active.turn !== opponentTurn) return reply(200, { sent: false })
+
+  // What the notification says. A gameover message is derived from the row
+  // (winner, tally, timeout) so a caller can never dress it up; the turn
+  // nudge keeps its original gate on the row's turn.
+  let payload: { title: string; body: string }
+  if (kind === 'gameover') {
+    if (active.status === 'playing') return reply(200, { sent: false })
+    const otherMemberId = members.find((m) => m.id !== active.player_one)?.id
+    const winnerId = active.winner === 0 ? active.player_one : otherMemberId
+    const winnerName = members.find((m) => m.id === winnerId)?.display_name || 'Your partner'
+    if (active.winner === null) {
+      payload = { title: gameName, body: `It's a draw in ${gameName}!` }
+    } else if (active.status === 'timeout') {
+      payload = { title: gameName, body: `${winnerName} won ${gameName} on time!` }
+    } else {
+      const tally = active.winner === 0
+        ? `${active.wins_one}–${active.wins_two}`
+        : `${active.wins_two}–${active.wins_one}`
+      payload = { title: gameName, body: `${winnerName} won ${gameName} ${tally}!` }
+    }
+  } else {
+    const opponentTurn = isPlayerOne ? 1 : 0
+    if (active.status !== 'playing' || active.turn !== opponentTurn) return reply(200, { sent: false })
+    payload = { title: gameName, body: `${moverName} moved — your turn!` }
+  }
 
   // Only send when the opponent opted in to mini game turn pushes (the same
   // connect4_push flag covers every game).
@@ -101,8 +135,8 @@ Deno.serve(async (req) => {
     await webpush.sendNotification(
       subscription,
       JSON.stringify({
-        title: gameName,
-        body: `${moverName} moved — your turn!`,
+        title: payload.title,
+        body: payload.body,
         // Deep link: the service worker opens this fragment inside the app
         // (it lives under a base path, so a relative fragment is the only
         // portability-safe choice).

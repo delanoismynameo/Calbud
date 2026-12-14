@@ -7,7 +7,8 @@ import { isBoardSize, isZigzagSize, loadBoardSize, saveBoardSize, type BoardSize
 import { computerPit } from './mancalaComputer'
 import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
-import { notifyTurnPush } from './connect4Api'
+import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
+import { pushUndo, undoSteps, undoTo } from './undo'
 import { useMancalaGame } from './useMancalaGame'
 import { unlockAudio, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { formatClock, timerRemaining, type GameTimer } from './connect4'
@@ -42,6 +43,16 @@ const TIMER_OPTIONS: (number | null)[] = [null, 3, 5, 10]
 // Every board size Mancala offers, including the two zigzag boards.
 const MANCALA_SIZES: BoardSize[] = ['standard', 'super', 'zigzag', 'zigzagSuper']
 
+// A pre-move snapshot of a computer game, for undo. The tallies and the
+// board size never change mid-game, so they are not snapshotted.
+interface LocalMancalaSnapshot {
+  board: MancalaBoard
+  turn: Player
+  status: MancalaStatus
+  winner: Player | null
+  lastMove: LastMove | null
+}
+
 // This device's game against the computer, kept in localStorage.
 interface LocalMancala {
   board: MancalaBoard
@@ -56,6 +67,8 @@ interface LocalMancala {
   lastMove: LastMove | null
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
+  // Pre-move snapshots for undo. Older saves predate it; missing is empty.
+  history?: LocalMancalaSnapshot[]
 }
 
 // What the board draws: the shared household game, or the local computer game.
@@ -94,7 +107,11 @@ const isLocalMancala = (value: unknown): value is LocalMancala =>
       (value.lastMove.player === 0 || value.lastMove.player === 1))) &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
-  value.wins.every((n) => typeof n === 'number')
+  value.wins.every((n) => typeof n === 'number') &&
+  // Older saved games predate the undo history; a malformed one just means
+  // no undo until the next move starts recording.
+  (value.history === undefined ||
+    (Array.isArray(value.history) && value.history.every(isRecord)))
 
 interface Props {
   householdId: string
@@ -456,10 +473,46 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
           prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
           prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
         ],
+        // Remember where the game stood before this move, so undo can take
+        // the last move (and the computer's answers to it) back.
+        history: pushUndo(prev.history ?? [], {
+          board: prev.board,
+          turn: prev.turn,
+          status: prev.status,
+          winner: prev.winner,
+          lastMove: prev.lastMove ?? null,
+        }),
       }
       saveLocalGame(localKey(householdId), next)
       return next
     })
+  }
+
+  // Undo (computer games only): one tap takes back the computer's answer to
+  // your last move — or your own last move when the computer has not answered
+  // yet, including a run of the computer's extra turns. Hidden while a sow
+  // animation flies, so a move can never land on a board that moved under it.
+  // Only while the game plays; a finished board starts over with "Play again".
+  const canUndoMove = mode === 'computer' && !busy && !!local && local.status === 'playing'
+    && undoSteps(local.history ?? [], (snapshot) => snapshot.turn, 0) > 0
+  const undo = () => {
+    if (!local || local.status !== 'playing') return
+    const history = local.history ?? []
+    const steps = undoSteps(history, (snapshot) => snapshot.turn, 0)
+    if (steps === 0) return
+    const target = undoTo(history, (snapshot) => snapshot.turn, 0)
+    if (!target) return
+    const next: LocalMancala = {
+      ...local,
+      board: target.board,
+      turn: target.turn,
+      status: target.status,
+      winner: target.winner,
+      lastMove: target.lastMove,
+      history: history.slice(0, history.length - steps),
+    }
+    setLocal(next)
+    saveLocalGame(localKey(householdId), next)
   }
 
   const startLocalGame = () => {
@@ -472,6 +525,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       startedBy: 0,
       lastMove: null,
       wins: [0, 0],
+      history: [],
     }
     setLocal(next)
     saveLocalGame(localKey(householdId), next)
@@ -489,6 +543,22 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => window.clearInterval(id)
   }, [view?.status, view?.timer])
+
+  // A game that just ended — by store sweep, draw, clock or resignation —
+  // nudges the partner's phone once per finish, so it lands even with the
+  // app closed. Only a playing -> ended transition this device observes
+  // fires it: opening an already-finished game does not re-nudge, and the
+  // edge function builds the message from the row, not from this claim.
+  const prevStatusRef = useRef<string | null>(null)
+  useEffect(() => {
+    const status = game?.status ?? null
+    const prev = prevStatusRef.current
+    prevStatusRef.current = status
+    if (mode !== 'partner' || !prev || !status) return
+    if (prev === 'playing' && status !== 'playing') {
+      void notifyGameOverPush(householdId, session?.access_token, 'mancala')
+    }
+  }, [mode, game?.status])
 
   const setTimer = async (minutes: number | null) => {
     // Only at the start of a match: changing the clock mid-game resets it.
@@ -669,6 +739,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         startedBy: nextStarter,
         lastMove: null,
         wins: local.wins,
+        history: [],
       }
       setLocal(next)
       saveLocalGame(localKey(householdId), next)
@@ -818,15 +889,32 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               return (
                 <div key={player} className="contents">
                   {idx === 1 && (
-                    <span
-                      className={`inline-flex items-center bg-game-accent text-white font-bold text-xs rounded-full px-3 py-1.5 ${pulsing ? 'c4-turn-pulse' : ''}`}
-                      onAnimationEnd={(event) => { if (event.target === event.currentTarget) clearPulse() }}
-                    >
-                      {statusText}
-                    </span>
+                    <>
+                      <span
+                        className={`inline-flex items-center bg-game-accent text-white font-bold text-xs rounded-full px-3 py-1.5 ${pulsing ? 'c4-turn-pulse' : ''}`}
+                        onAnimationEnd={(event) => { if (event.target === event.currentTarget) clearPulse() }}
+                      >
+                        {statusText}
+                      </span>
+                      {/* Screen readers hear every turn change and the result,
+                          even though the pill itself is silent to them. */}
+                      <span aria-live="polite" className="sr-only">{statusText ?? ''}</span>
+                    </>
                   )}
                   <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
-                    <p className="text-sm font-bold text-ink truncate">{name}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
+                      {/* A small green dot while the partner is connected:
+                          you can tell they are really there while waiting
+                          for their move. Offline is the pill below. */}
+                      {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-emerald-600 ring-1 ring-ink shrink-0"
+                          title={`${rivalName} is online`}
+                          aria-label={`${rivalName} is online`}
+                        />
+                      )}
+                    </div>
                     <div className="flex items-baseline justify-between gap-1.5">
                       <p className="text-lg font-extrabold text-ink leading-none">
                         {wins} <span className="text-xs font-semibold text-muted">wins</span>
@@ -979,6 +1067,15 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               className="px-6 py-1.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
               {view.status === 'playing' ? 'New game' : 'Play again'}
             </button>
+            {canUndoMove && (
+              <button
+                type="button"
+                onClick={undo}
+                aria-label="Undo your last move"
+                className="mt-1.5 px-3 py-1.5 rounded-xl border border-line bg-card text-ink text-sm font-bold shadow-card">
+                Undo
+              </button>
+            )}
           </div>
 
           {showOptions && mode === 'partner' && game && (
@@ -1061,6 +1158,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               partnerName={rivalName}
               headline={view.status === 'timeout' ? statusText ?? undefined : undefined}
               detail={tallyLine(me.display_name, mySeriesWins, theirSeriesWins, rivalName)}
+              timedOut={view.status === 'timeout'}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />

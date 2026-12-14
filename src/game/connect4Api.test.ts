@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { notifyTurnPush } from './connect4Api'
+import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 
 function okResponse(): Response {
   return new Response(JSON.stringify({ sent: true }), {
@@ -40,5 +40,31 @@ describe('notifyTurnPush', () => {
       throw new Error('offline')
     })
     await expect(notifyTurnPush('hh-1', 'tok-123', 'connect4', fetchFn)).resolves.toBeUndefined()
+  })
+})
+
+describe('notifyGameOverPush', () => {
+  it('does nothing when nobody is signed in', async () => {
+    const fetchFn = vi.fn<typeof fetch>()
+    await notifyGameOverPush('hh-1', null, 'connect4', fetchFn)
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('posts a gameover kind with the household and the game', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => okResponse())
+    await notifyGameOverPush('hh-1', 'tok-123', 'mancala', fetchFn)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchFn.mock.calls[0]
+    expect(String(url)).toContain('/functions/v1/connect4-turn-push')
+    expect(init?.body).toBe(JSON.stringify({ household_id: 'hh-1', game: 'mancala', kind: 'gameover' }))
+    const headers = new Headers(init?.headers)
+    expect(headers.get('Authorization')).toBe('Bearer tok-123')
+  })
+
+  it('swallows network errors so the game never breaks', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => {
+      throw new Error('offline')
+    })
+    await expect(notifyGameOverPush('hh-1', 'tok-123', 'connect4', fetchFn)).resolves.toBeUndefined()
   })
 })

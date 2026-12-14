@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMove, COLS, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, shouldBuzz, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
+import { applyMove, COLS, defaultColorsOrdered, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, shouldBuzz, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, C4_PALETTE, type Board, type GameTimer, type MoveOutcome, type Player } from './connect4'
 
 // Play one move, asserting the column was not full.
 function play(board: Board, col: number, player: Player): Board {
@@ -162,6 +162,20 @@ describe('defaultGameColors', () => {
   it('falls back to red and blue when they are too similar', () => {
     expect(defaultGameColors('#6366f1', '#3b82f6')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
     expect(defaultGameColors('#ef4444', '#dc2626')).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
+  })
+})
+
+describe('defaultColorsOrdered', () => {
+  it('orders the pair by player_one: the player_one person is player 0', () => {
+    expect(defaultColorsOrdered(true, '#ff0000', '#00ff00')).toEqual(['#ff0000', '#00ff00'])
+    expect(defaultColorsOrdered(false, '#ff0000', '#00ff00')).toEqual(['#00ff00', '#ff0000'])
+  })
+
+  it('passes a resolved palette pair through in whichever order the caller gave', () => {
+    // The similar-colors fallback is resolved before ordering, so the pair
+    // is passed through as-is in both directions.
+    expect(defaultColorsOrdered(true, C4_PALETTE[0], C4_PALETTE[1])).toEqual([C4_PALETTE[0], C4_PALETTE[1]])
+    expect(defaultColorsOrdered(false, C4_PALETTE[0], C4_PALETTE[1])).toEqual([C4_PALETTE[1], C4_PALETTE[0]])
   })
 })
 

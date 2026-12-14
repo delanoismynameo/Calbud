@@ -71,3 +71,26 @@ export async function notifyTurnPush(
     // The game does not depend on the nudge landing.
   }
 }
+
+// Nudges the opponent's phone that the game just ended, through the same
+// edge function. The function derives the actual result (who won, the
+// tally, or a timeout) from the game row — this only says a game ended,
+// so a stale or wrong claim can never change the message. Best effort
+// like notifyTurnPush: every failure is swallowed.
+export async function notifyGameOverPush(
+  householdId: string,
+  token: string | null | undefined,
+  game: 'connect4' | 'mancala' = 'connect4',
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  if (!token) return
+  try {
+    await fetchFn(`${supabaseUrl}/functions/v1/connect4-turn-push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: supabaseKey },
+      body: JSON.stringify({ household_id: householdId, game, kind: 'gameover' }),
+    })
+  } catch {
+    // The game does not depend on the nudge landing.
+  }
+}

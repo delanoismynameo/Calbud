@@ -1,6 +1,7 @@
 import { useMancalaGame } from './useMancalaGame'
 import { useConnect4Game } from './useConnect4Game'
 import { combinedWins } from './gameWins'
+import { GameThumbnail } from './GameThumbnail'
 import { usePartnerOnline } from './presence'
 import type { Profile } from '../lib/types'
 
@@ -83,6 +84,7 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
             onClick={() => { onOpen(row.id) }}
             className="bg-card rounded-3xl shadow-card p-4 w-full text-left space-y-1">
             <div className="flex items-center gap-2">
+              <GameThumbnail game={row.id} />
               <p className="font-semibold text-ink">{row.name}</p>
               {row.badge && (
                 <span

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { GameOutcome } from './gameOutcome'
-import { isC4SoundEnabled, playLoseTone, playWinJingle } from './c4Sound'
+import { isC4SoundEnabled, playLoseTone, playTimeoutTone, playWinJingle } from './c4Sound'
 
 // The end-of-game screen every mini game shares: one card over the board
 // with the result, a Play again button, and a way to peek at the final
@@ -18,6 +18,9 @@ interface Props {
   detail?: string
   /** Replaces the primary button's label (default "Play again"). */
   primaryLabel?: string
+  /** The game ended on a clock timeout: the buzzer plays instead of the
+      win/loss jingles, so a timeout does not sound like simply losing. */
+  timedOut?: boolean
   onPlayAgain: () => void
   busy?: boolean
 }
@@ -38,15 +41,17 @@ function defaultHeadline(outcome: GameOutcome, partnerName: string): string {
 // (see .game-result-sparkle in index.css).
 type SparkleStyle = CSSProperties & Record<'--spark-angle', string>
 
-export default function GameResult({ outcome, partnerName, headline, detail, primaryLabel, onPlayAgain, busy }: Props) {
+export default function GameResult({ outcome, partnerName, headline, detail, primaryLabel, timedOut, onPlayAgain, busy }: Props) {
   // A short jingle when the card appears: an arpeggio on a win, a soft
-  // falling tone on a loss (nothing on a draw). Same opt-in as the game
-  // sounds; a gesture has usually unlocked audio by the time a game ends.
+  // falling tone on a loss (nothing on a draw). A timeout gets its buzzer
+  // instead, whatever side won. Same opt-in as the game sounds; a gesture
+  // has usually unlocked audio by the time a game ends.
   useEffect(() => {
     if (!isC4SoundEnabled()) return
-    if (outcome === 'win') playWinJingle()
+    if (timedOut) playTimeoutTone()
+    else if (outcome === 'win') playWinJingle()
     else if (outcome === 'loss') playLoseTone()
-  }, [outcome])
+  }, [outcome, timedOut])
 
   // "See the board" hides the card so the final position can be looked at;
   // the floating Result pill brings it back. A new game unmounts this

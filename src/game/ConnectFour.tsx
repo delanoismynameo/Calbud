@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMove, CELLS, C4_PALETTE, DEFAULT_WIN_LENGTH, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player, type WinLength } from './connect4'
+import { applyMove, CELLS, C4_PALETTE, DEFAULT_WIN_LENGTH, defaultColorsOrdered, defaultGameColors, discGradient, dimsFor, emptyBoard, findWinLine, formatClock, isBoardFull, isWinLength, lastLandedCell, other, similarColors, sizeOfCells, SUPER_CELLS, timerRemaining, type Board, type DiscColors, type GameStatus, type GameTimer, type MoveOutcome, type Player, type WinLength } from './connect4'
 import { BoardSizePicker } from './BoardSizePicker'
 import { loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { WinLengthPicker } from './WinLengthPicker'
 import { loadWinLength, saveWinLength } from './winLength'
 import { computerColumn } from './c4Computer'
-import { notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
+import { notifyGameOverPush, notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
+import { pushUndo, undoSteps, undoTo } from './undo'
 import { useConnect4Game } from './useConnect4Game'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
@@ -42,6 +43,17 @@ const SIZE_KEY = 'calbud-c4-size'
 const WIN_KEY = 'calbud-c4-win'
 const localKey = (householdId: string) => `calbud-c4-local-${householdId}`
 
+// A pre-move snapshot of a computer game, for undo. The tallies and the win
+// length never change mid-game, so they are not snapshotted.
+interface LocalC4Snapshot {
+  cells: Board
+  turn: Player
+  status: GameStatus
+  winner: Player | null
+  winLine: number[] | null
+  lastMove: C4LastMove | null
+}
+
 // This device's game against the computer, kept in localStorage.
 interface LocalC4 {
   cells: Board
@@ -57,6 +69,8 @@ interface LocalC4 {
   // How many in a row won this game. Older saves predate it; missing counts
   // as the classic 4.
   winLength?: WinLength
+  // Pre-move snapshots for undo. Older saves predate it; missing is empty.
+  history?: LocalC4Snapshot[]
 }
 
 // What the board draws: the shared household game, or the local computer game.
@@ -100,7 +114,11 @@ const isLocalC4 = (value: unknown): value is LocalC4 =>
   value.wins.length === 2 &&
   value.wins.every((n) => typeof n === 'number') &&
   // Older saved games predate winLength; anything missing counts as 4.
-  (value.winLength === undefined || isWinLength(value.winLength))
+  (value.winLength === undefined || isWinLength(value.winLength)) &&
+  // Older saved games predate the undo history; a malformed one just means
+  // no undo until the next move starts recording.
+  (value.history === undefined ||
+    (Array.isArray(value.history) && value.history.every(isRecord)))
 
 interface Props {
   householdId: string
@@ -182,6 +200,15 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   // The opponent's name on the cards and the end screen.
   const rivalName = mode === 'computer' ? 'Computer' : partner.display_name
 
+  // The timeout reason, for the end card. The card always names the clock as
+  // the reason: while the board is being filled the pill switches to whose
+  // turn it is, but the card must not lose the "ran out of time" headline.
+  const timeoutLine = view && view.status === 'timeout'
+    ? view.winner === myPlayer
+      ? `You win — ${rivalName} ran out of time!`
+      : `${rivalName} wins — you ran out of time!`
+    : null
+
   const statusText = !view
     ? null
     : filling
@@ -195,9 +222,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       : view.status === 'draw'
         ? "It's a draw!"
         : view.status === 'timeout'
-          ? view.winner === myPlayer
-            ? `You win — ${rivalName} ran out of time!`
-            : `${rivalName} wins — you ran out of time!`
+          ? timeoutLine
           : view.turn === myPlayer
             ? 'Your turn'
             : mode === 'computer'
@@ -247,7 +272,12 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       return C4_PALETTE.find((color) => !similarColors(me.color, color)) ?? C4_PALETTE[0]
     }
     const picked = view?.colors?.[player]
-    return picked ?? (player === 0 ? calbudA : calbudB)
+    // Player 0 is player_one, which is not always "me": order the default
+    // pair by who created the row so each person's discs stay their color.
+    // Only the partner branch reaches here, and there player_one comes off
+    // the shared row; no game yet means no discs, so the pair is unswapped.
+    const ordered = defaultColorsOrdered(game ? game.player_one === me.id : true, calbudA, calbudB)
+    return picked ?? ordered[player]
   }
 
   // Cells that just got a disc, so they can animate dropping in. The previous
@@ -354,10 +384,47 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               prev.wins[0] + (outcome.winner === 0 ? 1 : 0),
               prev.wins[1] + (outcome.winner === 1 ? 1 : 0),
             ],
+        // Remember where the game stood before this move, so undo can take
+        // the last move (and the computer's answer to it) back.
+        history: pushUndo(prev.history ?? [], {
+          cells: prev.cells,
+          turn: prev.turn,
+          status: prev.status,
+          winner: prev.winner,
+          winLine: prev.winLine,
+          lastMove: prev.lastMove ?? null,
+        }),
       }
       saveLocalGame(localKey(householdId), next)
       return next
     })
+  }
+
+  // Undo (computer games only): one tap takes back the computer's answer to
+  // your last move — or your own last move when the computer has not
+  // answered yet. Only while the game plays; a finished board starts over
+  // with "Play again" instead.
+  const canUndoMove = mode === 'computer' && !!local && local.status === 'playing'
+    && undoSteps(local.history ?? [], (snapshot) => snapshot.turn, 0) > 0
+  const undo = () => {
+    if (!local || local.status !== 'playing') return
+    const history = local.history ?? []
+    const steps = undoSteps(history, (snapshot) => snapshot.turn, 0)
+    if (steps === 0) return
+    const target = undoTo(history, (snapshot) => snapshot.turn, 0)
+    if (!target) return
+    const next: LocalC4 = {
+      ...local,
+      cells: target.cells,
+      turn: target.turn,
+      status: target.status,
+      winner: target.winner,
+      winLine: target.winLine,
+      lastMove: target.lastMove,
+      history: history.slice(0, history.length - steps),
+    }
+    setLocal(next)
+    saveLocalGame(localKey(householdId), next)
   }
 
   const startLocalGame = () => {
@@ -371,6 +438,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       lastMove: null,
       wins: [0, 0],
       winLength: winLengthPref,
+      history: [],
     }
     setLocal(next)
     saveLocalGame(localKey(householdId), next)
@@ -490,6 +558,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         wins: local.wins,
         // The next game keeps this board's win length, like its size.
         winLength: local.winLength ?? DEFAULT_WIN_LENGTH,
+        history: [],
       }
       setLocal(next)
       saveLocalGame(localKey(householdId), next)
@@ -585,6 +654,22 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       'Could not record the timeout. Try again.',
     )
   }, [mode, game, busy, nowMs])
+
+  // A game that just ended — by line, draw, clock or resignation — nudges
+  // the partner's phone once per finish, so it lands even with the app
+  // closed. Only a playing -> ended transition this device observes fires
+  // it: opening an already-finished game does not re-nudge, and the edge
+  // function builds the message from the row, not from this claim.
+  const prevStatusRef = useRef<GameStatus | null>(null)
+  useEffect(() => {
+    const status = game?.status ?? null
+    const prev = prevStatusRef.current
+    prevStatusRef.current = status
+    if (mode !== 'partner' || !prev || !status) return
+    if (prev === 'playing' && status !== 'playing') {
+      void notifyGameOverPush(householdId, session?.access_token, 'connect4')
+    }
+  }, [mode, game?.status])
 
   const pickColor = async (player: Player, color: string) => {
     if (!game || busy) return
@@ -751,7 +836,19 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                       style={{ backgroundColor: color, backgroundImage: gradient ?? undefined }}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-ink truncate">{name}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
+                        {/* A small green dot while the partner is connected:
+                            you can tell they are really there while waiting
+                            for their move. Offline is the pill below. */}
+                        {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-emerald-600 ring-1 ring-ink shrink-0"
+                            title={`${rivalName} is online`}
+                            aria-label={`${rivalName} is online`}
+                          />
+                        )}
+                      </div>
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="text-lg font-extrabold text-ink leading-none">
                           {wins} <span className="text-xs font-semibold text-muted">wins</span>
@@ -786,6 +883,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
               )}
               {statusText}
             </span>
+            {/* Screen readers hear every turn change and the result, even
+                though the pill itself is silent to them. */}
+            <span aria-live="polite" className="sr-only">{statusText ?? ''}</span>
           </div>
 
           <div className="max-w-sm mx-auto c4-board rounded-3xl p-2.5">
@@ -876,6 +976,15 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                 }}
                 className="px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
                 {view.status === 'playing' ? 'New game' : 'Play again'}
+              </button>
+            )}
+            {canUndoMove && (
+              <button
+                type="button"
+                onClick={undo}
+                aria-label="Undo your last move"
+                className="mt-1.5 px-3 py-1.5 rounded-xl border border-line bg-card text-ink text-sm font-bold shadow-card">
+                Undo
               </button>
             )}
           </div>
@@ -986,8 +1095,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
             <GameResult
               outcome={outcome}
               partnerName={rivalName}
-              headline={view.status === 'timeout' ? statusText ?? undefined : undefined}
+              headline={timeoutLine ?? undefined}
               detail={tallyLine(me.display_name, mySeriesWins, theirSeriesWins, rivalName)}
+              timedOut={view.status === 'timeout'}
               onPlayAgain={() => { void newGame() }}
               busy={busy}
             />

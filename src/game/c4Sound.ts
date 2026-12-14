@@ -142,6 +142,33 @@ export function playLoseTone(): void {
   })
 }
 
+/** A short low double buzz for a timeout: distinct from the soft losing
+    tone, so a clock running out does not sound like simply losing. Same
+    opt-in as the chime; the caller checks it first. No-op if audio was
+    never unlocked. */
+export function playTimeoutTone(): void {
+  const audio = getAudio()
+  if (!audio || audio.state !== 'running') return
+  const start = audio.currentTime
+  // Two short square-wave buzzes (A3 then F3), each fading fast: a clock
+  // warning rather than a melody.
+  const notes = [220, 174.61]
+  notes.forEach((freq, i) => {
+    const at = start + i * 0.18
+    const osc = audio.createOscillator()
+    const gain = audio.createGain()
+    osc.type = 'square'
+    osc.frequency.value = freq
+    osc.connect(gain)
+    gain.connect(audio.destination)
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(0.12, at + 0.01)
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.12)
+    osc.start(at)
+    osc.stop(at + 0.13)
+  })
+}
+
 /** A tiny tick for one marble landing (Mancala sow). Same opt-in as the
     chime; the caller checks it first. No-op if audio was never unlocked. */
 export function playSeedTick(): void {
