@@ -135,6 +135,20 @@ http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x')
     console.log(req.method, url.pathname + url.search, body)
     if (req.method === 'OPTIONS') return send(res, 204)
+    // Minimal auth: the app's sign-in form POSTs here and the REST mock ignores tokens anyway.
+    if (url.pathname === '/auth/v1/token' && req.method === 'POST') {
+      const { email } = JSON.parse(body || '{}')
+      return send(res, 200, {
+        access_token: 'mock-access',
+        token_type: 'bearer',
+        expires_in: 3600,
+        refresh_token: 'mock-refresh',
+        user: { id: ME, aud: 'authenticated', role: 'authenticated', email: email || 'alice@calbud.app', user_metadata: {} },
+      })
+    }
+    if (url.pathname === '/auth/v1/user') {
+      return send(res, 200, { id: ME, aud: 'authenticated', role: 'authenticated', email: 'alice@calbud.app', user_metadata: {} })
+    }
     // The off-search Edge Function: same search text as supabase/functions/off-search, asked of the real OFF.
     if (url.pathname === '/functions/v1/off-search' && req.method === 'POST') {
       if (!/^Bearer \S+/.test(req.headers.authorization || '')) return send(res, 401, { error: 'Sign in first' })

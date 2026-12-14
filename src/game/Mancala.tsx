@@ -110,6 +110,11 @@ interface Props {
 const seedSize = (count: number) =>
   count <= 4 ? 15 : count <= 9 ? 11 : count <= 12 ? 8 : count <= 18 ? 6 : count <= 24 ? 5 : 4
 
+// Zigzag pits are small circles (four columns share one board), so its marbles
+// run one step smaller and the pile stays inside the circle as it grows.
+const zigzagSeedSize = (count: number) =>
+  count <= 4 ? 11 : count <= 9 ? 9 : count <= 14 ? 7 : count <= 28 ? 5 : 4
+
 // One pair (or a lone marble): the two marbles sit tight, pairs sit apart.
 const SEED_PAIR_GAP = 1
 const SEED_GROUP_GAP = 2
@@ -132,9 +137,9 @@ function seedPiles(count: number, size: number) {
   return count % 2 === 1 ? [...pairs, <SeedPair key="lone" size={size} lone />] : pairs
 }
 
-function Seeds({ count }: { count: number }) {
+function Seeds({ count, compact = false }: { count: number; compact?: boolean }) {
   if (count === 0) return null
-  const size = seedSize(count)
+  const size = compact ? zigzagSeedSize(count) : seedSize(count)
   return (
     <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center w-full h-full p-[10%]" style={{ gap: SEED_GROUP_GAP }}>
       {seedPiles(count, size)}
@@ -852,7 +857,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               <p className="text-xs font-semibold text-muted truncate">{me.display_name}</p>
               <p data-score-owner={myPlayer} className="text-2xl font-extrabold text-ink tabular-nums leading-none">{myScore}</p>
             </div>
-            <div ref={boardRef} className={`relative shrink-0 w-full ${isZigzag ? 'max-w-52' : 'max-w-44'} mancala-board rounded-3xl p-2`}>
+            <div ref={boardRef} className={`relative shrink-0 w-full ${isZigzag ? 'max-w-60' : 'max-w-44'} mancala-board rounded-3xl p-2`}>
               <div ref={overlayRef} aria-hidden="true" className="absolute inset-0 pointer-events-none" />
               {isZigzag ? (
                 // The zigzag board stands up too: four pit columns and exactly
@@ -896,7 +901,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                                 className={`aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
                                   mine && myTurn && view.board[slot] > 0 ? 'mancala-ready' : ''
                                 } ${view.status === 'playing' && view.last_move?.pit === slot ? 'mancala-last' : ''}`}>
-                                <Seeds count={view.board[slot]} />
+                                <Seeds count={view.board[slot]} compact />
                               </button>
                             )
                           })}
