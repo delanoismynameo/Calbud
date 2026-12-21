@@ -42,7 +42,7 @@ describe('Meal Match rules', () => {
   })
 
   it('keeps the turn after a match and awards the pair', () => {
-    const game = state(foods([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]))
+    const game = state(foods([0, 1, 2, 3, 4, 5]))
     const first = flipMealMatchCard(game, 0)
     expect(first?.selected).toEqual([0])
     const matched = first && flipMealMatchCard(first, 1)
@@ -54,7 +54,8 @@ describe('Meal Match rules', () => {
   })
 
   it('reveals a mismatch, passes the turn, and hides it on resolve', () => {
-    const game = state(foods([0, 1, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5]))
+    // Cards 0 and 1 hold different foods (the list is the board itself, not pairs to double).
+    const game = state([0, 1, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5])
     const first = flipMealMatchCard(game, 0)
     const mismatch = first && flipMealMatchCard(first, 1)
     expect(mismatch?.awaiting).toBe(true)
@@ -68,7 +69,7 @@ describe('Meal Match rules', () => {
   })
 
   it('allows a fast flip to resolve a mismatch before starting the next turn', () => {
-    const game = state(foods([0, 1, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5]))
+    const game = state([0, 1, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5])
     const first = flipMealMatchCard(game, 0)!
     const mismatch = flipMealMatchCard(first, 1)!
     const next = flipMealMatchCard(mismatch, 1)
@@ -78,7 +79,7 @@ describe('Meal Match rules', () => {
   })
 
   it('rejects matched cards, repeated face-up cards, and finished games', () => {
-    const game = state(foods([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]))
+    const game = state(foods([0, 1, 2, 3, 4, 5]))
     expect(flipMealMatchCard(game, -1)).toBeNull()
     const first = flipMealMatchCard(game, 0)!
     expect(flipMealMatchCard(first, 0)).toBeNull()

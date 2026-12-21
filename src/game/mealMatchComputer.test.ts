@@ -36,10 +36,12 @@ describe('Meal Match computer', () => {
   })
 
   it('prefers an unseen card when Savy has no known pair', () => {
-    const memory = Array(12).fill(0)
-    memory[4] = null
+    // Two cards seen, different foods: no known pair, so Savy should flip an unseen card.
+    const memory = Array(12).fill(null)
+    memory[0] = 0
+    memory[2] = 1
     const card = computerMealMatchCard(game(), memory, 'savy', () => 0)
-    expect(card).toBe(4)
+    expect(card).toBe(1)
   })
 
   it('returns null when there is no playable card', () => {
