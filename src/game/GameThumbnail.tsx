@@ -32,11 +32,17 @@ export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' |
     )
   }
   if (game === 'meal-match') {
+    // The wooden panel with four of the real cards on it: a matched pair of
+    // apples face up on top, two face-down cards below.
     return (
-      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl bg-game-accent p-1 grid grid-cols-2 gap-0.5">
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1 grid grid-cols-2 gap-0.5">
         {Array.from({ length: 4 }, (_, i) => (
-          <span key={i} className={`rounded-md flex items-center justify-center text-sm ${i < 2 ? 'bg-coral-light text-ink' : 'bg-game-accent text-white'}`}>
-            {i === 0 ? '🍎' : i === 1 ? '🍎' : '?'}
+          <span
+            key={i}
+            className={`rounded-[4px] flex items-center justify-center leading-none ${
+              i < 2 ? 'bg-coral-light text-[11px]' : 'bg-game-accent text-white text-[10px] font-extrabold'
+            }`}>
+            {i < 2 ? '🍎' : '?'}
           </span>
         ))}
       </span>
