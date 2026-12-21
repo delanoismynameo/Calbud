@@ -14,11 +14,13 @@ import PersonDay from '../household/PersonDay'
 import ConnectFour from '../game/ConnectFour'
 import Mancala from '../game/Mancala'
 import Pig from '../game/Pig'
+import MealMatch from '../game/MealMatch'
 import MiniGames from '../game/MiniGames'
 import { PresenceProvider } from '../game/presence'
 import { useConnect4Game } from '../game/useConnect4Game'
 import { useMancalaGame } from '../game/useMancalaGame'
 import { usePigGame } from '../game/usePigGame'
+import { useMealMatchGame } from '../game/useMealMatchGame'
 import { combinedWins } from '../game/gameWins'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
@@ -26,15 +28,15 @@ import { installPrompt } from '../pwa/installPromptInstance'
 import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
-  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | null>(null)
+  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | 'meal-match' | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
-  // The push deep link (#/us?game=connect4|mancala|pig|hub) opens that screen
+  // The push deep link (#/us?game=connect4|mancala|pig|meal-match|hub) opens that screen
   // right away. The param is dropped at once, so the same link works again
   // and the address stays clean.
   useEffect(() => {
     const wanted = new URLSearchParams(location.search).get('game')
-    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'hub') return
+    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'meal-match' && wanted !== 'hub') return
     setViewing(wanted === 'hub' ? 'minigames' : wanted)
     navigate('/us', { replace: true })
   }, [location.search, navigate])
@@ -43,7 +45,8 @@ export default function Us() {
   const { game: c4Game } = useConnect4Game(household?.id)
   const { game: mancalaGame } = useMancalaGame(household?.id)
   const { game: pigGame } = usePigGame(household?.id)
-  const totalWins = combinedWins([c4Game, mancalaGame, pigGame], profile?.id, partner?.id)
+  const { game: mealMatchGame } = useMealMatchGame(household?.id)
+  const totalWins = combinedWins([c4Game, mancalaGame, pigGame, mealMatchGame], profile?.id, partner?.id)
 
   const canInstall = useCanInstall()
 
@@ -91,6 +94,13 @@ export default function Us() {
     return (
       <PresenceProvider householdId={household.id} me={profile} partner={partner}>
         <Pig householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+      </PresenceProvider>
+    )
+  }
+  if (viewing === 'meal-match' && household && partner && profile) {
+    return (
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <MealMatch householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
       </PresenceProvider>
     )
   }

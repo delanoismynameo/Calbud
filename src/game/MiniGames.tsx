@@ -1,4 +1,5 @@
 import { useMancalaGame } from './useMancalaGame'
+import { useMealMatchGame } from './useMealMatchGame'
 import { useConnect4Game } from './useConnect4Game'
 import { usePigGame } from './usePigGame'
 import { combinedWins } from './gameWins'
@@ -10,7 +11,7 @@ import type { Profile } from '../lib/types'
 // The combined score at the top adds the tallies of all games together; the
 // Us page card shows the same combined number.
 
-export type MiniGameId = 'connect4' | 'mancala' | 'pig'
+export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match'
 
 interface Props {
   householdId: string
@@ -24,9 +25,10 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   const { game: c4 } = useConnect4Game(householdId)
   const { game: mancala } = useMancalaGame(householdId)
   const { game: pig } = usePigGame(householdId)
+  const { game: mealMatch } = useMealMatchGame(householdId)
   const partnerOnline = usePartnerOnline()
 
-  const total = combinedWins([c4, mancala, pig], me.id, partner.id)
+  const total = combinedWins([c4, mancala, pig, mealMatch], me.id, partner.id)
 
   const winsLine = (wins_one: number, wins_two: number, player_one: string) => {
     // Show the tally with each name beside their own number.
@@ -65,6 +67,13 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
       blurb: 'Bank points before a 1 steals them — first to 100 wins.',
       wins: pig ? winsLine(pig.wins_one, pig.wins_two, pig.player_one) : null,
       badge: pig ? stateBadge(pig.status, pig.turn, pig.player_one) : null,
+    },
+    {
+      id: 'meal-match',
+      name: 'Meal Match',
+      blurb: 'Flip food cards, make pairs, and remember what you saw.',
+      wins: mealMatch ? winsLine(mealMatch.wins_one, mealMatch.wins_two, mealMatch.player_one) : null,
+      badge: mealMatch ? stateBadge(mealMatch.status, mealMatch.turn, mealMatch.player_one) : null,
     },
   ]
 

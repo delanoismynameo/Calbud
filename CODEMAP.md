@@ -114,6 +114,8 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
 - `GameThumbnail.tsx`: GameThumbnail. _A small decorative board icon for the games hub rows: the same wood, pit, marble and die tokens the real boards use, so a thumbnail never…_
 - `Mancala.tsx`: Mancala (default). _Mancala (Kalah) against the other person in your household, sharing one row in Supabase like Connect Four, with the same turn cues: vibrate…_
+- `MealMatch.tsx`: MealMatch (default)
+- `MealMatchBoard.tsx`: MealMatchBoard (default)
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `Pig.tsx`: Pig (default), DieFace. _Pig against the other person in your household (or against the computer), sharing one row in Supabase like Connect Four and Mancala, with…_
 - `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
@@ -131,6 +133,10 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row._
 - `mancalaComputer.ts` (tested): computerPit. _The computer opponent for Mancala (Kalah), under the same rules the app plays: no captures, and a last seed landing in your own store buys…_
 - `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, SUPER_PITS_PER_SIDE, SUPER_SEEDS_PER_PIT, SUPER_MANCALA_SLOTS, ZIGZAG_COLUMNS, slotsForSize, mancalaConfig, sizeOfBoard, sizeOfGameRow, other, pitsOf, storeSlotsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MancalaConfig, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. There are two classic board sizes: the standard 14 slots (indices…_
+- `mealMatchApi.ts`: fetchMealMatchGame, saveMealMatchGame; types: MealMatchGame. _One shared Meal Match row per household. Both players read and update the same row; realtime keeps the two phones in step._
+- `mealMatchComputer.ts` (tested): rememberMealMatchCards, computerMealMatchCard; types: MealMatchMemory
+- `mealMatchLocal.ts`: mealMatchLocalKey, createLocalMealMatch, isLocalMealMatch; types: LocalMealMatch
+- `mealMatchRules.ts` (tested): MEAL_MATCH_FOODS, MEAL_MATCH_CARD_COUNT, MEAL_MATCH_REVEAL_MS, otherMealMatchPlayer, isMealMatchState, createMealMatch, mealMatchScores, resolveMealMatchTurn, flipMealMatchCard; types: MealMatchPlayer, MealMatchStatus, MealMatchMove, MealMatchState. _Meal Match rules: a 12-card food memory game. A match keeps the turn; a mismatch reveals both cards briefly and passes the turn. Pure…_
 - `pigApi.ts`: fetchPigGame, savePigGame; types: PigGame. _One shared Pig row per household, exactly like mancala_games: both players read and update the same row._
 - `pigComputer.ts` (tested): computerPigDecision; types: PigDecision. _The computer opponent for Pig, under the same push-your-luck rules the app plays: roll to grow the turn total, bank it with a hold, bust on…_
 - `pigRules.ts` (tested): PIG_TARGET, other, emptyPigState, isDieValue, rollDie, rollPig, holdPig, isPigState; types: Player, PigState, PigStatus, PigLastAction, PigRollResult, PigHoldResult. _Pig: the push-your-luck dice game, kept apart from the screen so it can be tested. On a turn the mover rolls again and again: every roll…_
@@ -141,6 +147,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 - `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
+- `useMealMatchGame.ts`: useMealMatchGame. _The household's shared Meal Match game, live-updated for both players. The channel name is unique per mount so a fast remount cannot attach…_
 - `usePigGame.ts`: usePigGame. _The household's shared Pig game, live-updated for both players. Same shape as useMancalaGame, including the unique channel name: a channel…_
 - `useTurnCue.ts`: useTurnCue. _Cue when the turn passes to THIS phone: vibrate (Android only — WebKit never shipped the Vibration API), pulse the status pill (every…_
 - `winLength.ts` (tested): loadWinLength, saveWinLength. _The win length a device starts new Connect Four games with: how many in a row win (3 = "connect less", 4 = classic Connect Four, 5 =…_
@@ -285,3 +292,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261213400000_connect4_win_length.sql`
 - `20261213500000_mancala_board_size.sql`
 - `20261220000000_pig.sql`
+- `20261220000100_meal_match.sql`

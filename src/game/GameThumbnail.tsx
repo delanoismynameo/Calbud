@@ -5,7 +5,7 @@ import { DieFace } from './Pig'
 // marble and die tokens the real boards use, so a thumbnail never drifts
 // from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' }) {
   if (game === 'pig') {
     // The wooden panel with the die on it, showing a five.
     return (
@@ -26,6 +26,17 @@ export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' }
             {i === 7 && (
               <span className="w-full h-full rounded-full c4-disc" style={{ backgroundColor: C4_PALETTE[1] }} />
             )}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  if (game === 'meal-match') {
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl bg-game-accent p-1 grid grid-cols-2 gap-0.5">
+        {Array.from({ length: 4 }, (_, i) => (
+          <span key={i} className={`rounded-md flex items-center justify-center text-sm ${i < 2 ? 'bg-coral-light text-ink' : 'bg-game-accent text-white'}`}>
+            {i === 0 ? '🍎' : i === 1 ? '🍎' : '?'}
           </span>
         ))}
       </span>

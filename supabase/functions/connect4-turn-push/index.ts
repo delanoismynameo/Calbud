@@ -1,11 +1,11 @@
-// Sends the mini game "your turn" web push (Connect Four, Mancala and Pig
+// Sends the mini game "your turn" web push (Connect Four, Mancala, Pig and Meal Match
 // share this function and the connect4_push opt-in). The player who just
 // moved calls this right after their save succeeds; it reads the opponent's
 // opt-in and subscription with the service role (rows the mover's own client
 // cannot see) and sends the notification when the opponent opted in.
 //
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
-// POST { household_id: string, game?: 'connect4' | 'mancala' | 'pig', kind?: 'gameover' } -> { sent: boolean }
+// POST { household_id: string, game?: 'connect4' | 'mancala' | 'pig' | 'meal-match', kind?: 'gameover' } -> { sent: boolean }
 // Without `kind`: the mover's "your turn" nudge (gated on the row's turn).
 // With kind 'gameover': a "the game ended" nudge whose message is derived
 // from the row itself (winner, tally, timeout) — never from the caller.
@@ -69,10 +69,10 @@ Deno.serve(async (req) => {
   if (!householdId) return reply(400, { error: 'Send household_id' })
   // Shared by the mini games: each game reads its own table; anything else is
   // Connect Four (the default, so older clients keep working).
-  const game = body.game === 'mancala' || body.game === 'pig' ? body.game : 'connect4'
+  const game = body.game === 'mancala' || body.game === 'pig' || body.game === 'meal-match' ? body.game : 'connect4'
   const kind = body.kind === 'gameover' ? 'gameover' : undefined
-  const table = game === 'mancala' ? 'mancala_games' : game === 'pig' ? 'pig_games' : 'connect4_games'
-  const gameName = game === 'mancala' ? 'Mancala' : game === 'pig' ? 'Pig' : 'Connect Four'
+  const table = game === 'mancala' ? 'mancala_games' : game === 'pig' ? 'pig_games' : game === 'meal-match' ? 'meal_match_games' : 'connect4_games'
+  const gameName = game === 'mancala' ? 'Mancala' : game === 'pig' ? 'Pig' : game === 'meal-match' ? 'Meal Match' : 'Connect Four'
 
   const { data: gameData } = await admin
     .from(table)
