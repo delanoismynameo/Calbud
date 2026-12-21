@@ -1,10 +1,19 @@
 import { C4_PALETTE } from './connect4'
+import { DieFace } from './Pig'
 
-// A small decorative board icon for the games hub rows: the same wood, pit
-// and marble tokens the real boards use, so a thumbnail never drifts from
-// the game it stands for. Purely visual (aria-hidden), no text, no
+// A small decorative board icon for the games hub rows: the same wood, pit,
+// marble and die tokens the real boards use, so a thumbnail never drifts
+// from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' }) {
+  if (game === 'pig') {
+    // The wooden panel with the die on it, showing a five.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1.5 flex items-center justify-center">
+        <DieFace value={5} className="w-8 h-8 p-1" />
+      </span>
+    )
+  }
   if (game === 'connect4') {
     // A wood board with a winning column: two discs stacked in the middle.
     return (

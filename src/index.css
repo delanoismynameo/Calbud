@@ -21,6 +21,9 @@
   /* Mancala is a wooden board game: warm oak in the light theme, walnut at
      night, with dark carved hollows for the pits and stores. */
   --c-mancala-board-a: #b08154; --c-mancala-board-b: #8f6238; --c-mancala-hole: #4a2e18;
+  /* Pig: a real die stays white in every room — warm white face, dark warm
+     pips, in both themes. */
+  --c-pig-die: #fffdf7; --c-pig-pip: #3d2c2c;
   --card-shadow: 0 2px 8px rgba(61, 44, 44, 0.05);
 }
 :root.dark {
@@ -38,6 +41,7 @@
   --c-c4-board-a: var(--c-mancala-board-a); --c-c4-board-b: var(--c-mancala-board-b);
   --c-c4-gold: #fbbf24;
   --c-mancala-board-a: #55402a; --c-mancala-board-b: #40301f; --c-mancala-hole: #221609;
+  --c-pig-die: #f3ece1; --c-pig-pip: #241c14;
   --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
@@ -76,6 +80,8 @@
   --color-mancala-board-a: var(--c-mancala-board-a);
   --color-mancala-board-b: var(--c-mancala-board-b);
   --color-mancala-hole: var(--c-mancala-hole);
+  --color-pig-die: var(--c-pig-die);
+  --color-pig-pip: var(--c-pig-pip);
   --shadow-card: var(--card-shadow);
 }
 
@@ -227,4 +233,38 @@ body {
    Listed after .mancala-ready so it wins when a pit has both. */
 .mancala-last {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 2px var(--c-c4-gold), inset 0 0 0 4.5px rgba(255, 250, 245, 0.9);
+}
+
+/* Pig: the die — a warm white cube with a soft drop shadow and a lit top
+   edge, sitting on the wooden panel like a real die on a table. */
+.pig-die {
+  border-radius: 20%;
+  background: var(--c-pig-die);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 -2px 3px rgba(0, 0, 0, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* The pips: dark warm dots, slightly inset so the die reads carved, not
+   printed. */
+.pig-pip {
+  width: 62%;
+  height: 62%;
+  border-radius: 9999px;
+  background: var(--c-pig-pip);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.45);
+}
+
+/* A roll shakes the die before it lands on its face. Reduced motion skips
+   the shake — the face simply appears. */
+@keyframes pig-die-roll {
+  0% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-14deg) scale(1.08) translateY(-5px); }
+  45% { transform: rotate(11deg) scale(0.95); }
+  70% { transform: rotate(-7deg) scale(1.04); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+.pig-die-rolling {
+  animation: pig-die-roll 0.5s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pig-die-rolling { animation: none; }
 }
