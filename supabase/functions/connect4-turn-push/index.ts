@@ -5,7 +5,7 @@
 // and sends the notification when the opponent opted in.
 //
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
-// POST { household_id: string, game?: 'connect4' | 'mancala', kind?: 'gameover' } -> { sent: boolean }
+// POST { household_id: string, game?: 'connect4' | 'mancala' | 'meal-match', kind?: 'gameover' } -> { sent: boolean }
 // Without `kind`: the mover's "your turn" nudge (gated on the row's turn).
 // With kind 'gameover': a "the game ended" nudge whose message is derived
 // from the row itself (winner, tally, timeout) — never from the caller.
@@ -67,12 +67,12 @@ Deno.serve(async (req) => {
   try { body = await req.json() } catch { return reply(400, { error: 'Send JSON' }) }
   const householdId = typeof body.household_id === 'string' ? body.household_id : ''
   if (!householdId) return reply(400, { error: 'Send household_id' })
-  // Shared by the mini games: 'mancala' reads mancala_games, anything else is
-  // Connect Four (the default, so older clients keep working).
-  const game = body.game === 'mancala' ? 'mancala' : 'connect4'
+  // Shared by the mini games; anything else is Connect Four (the default, so
+  // older clients keep working).
+  const game = body.game === 'mancala' ? 'mancala' : body.game === 'meal-match' ? 'meal-match' : 'connect4'
   const kind = body.kind === 'gameover' ? 'gameover' : undefined
-  const table = game === 'mancala' ? 'mancala_games' : 'connect4_games'
-  const gameName = game === 'mancala' ? 'Mancala' : 'Connect Four'
+  const table = game === 'mancala' ? 'mancala_games' : game === 'meal-match' ? 'meal_match_games' : 'connect4_games'
+  const gameName = game === 'mancala' ? 'Mancala' : game === 'meal-match' ? 'Meal Match' : 'Connect Four'
 
   const { data: gameData } = await admin
     .from(table)
