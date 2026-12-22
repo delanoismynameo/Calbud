@@ -5,7 +5,21 @@ import { DieFace } from './Pig'
 // marble and die tokens the real boards use, so a thumbnail never drifts
 // from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' }) {
+  if (game === 'reversi') {
+    // The wooden panel with two facing discs, like the opening position:
+    // black on one side, white on the other.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1 grid grid-cols-3 gap-0.5">
+        {Array.from({ length: 9 }, (_, i) => (
+          <span key={i} className="rounded-[3px] bg-c4-hole flex items-center justify-center">
+            {i === 3 && <span className="w-full h-full rounded-full c4-disc" style={{ backgroundColor: '#1c1917' }} />}
+            {i === 5 && <span className="w-full h-full rounded-full c4-disc" style={{ backgroundColor: '#fdf6ec' }} />}
+          </span>
+        ))}
+      </span>
+    )
+  }
   if (game === 'pig') {
     // The wooden panel with the die on it, showing a five.
     return (

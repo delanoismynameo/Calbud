@@ -235,6 +235,19 @@ body {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 2px var(--c-c4-gold), inset 0 0 0 4.5px rgba(255, 250, 245, 0.9);
 }
 
+/* Reversi: the legal cells on your turn get a gold ring, like Mancala's
+   ready pits. The disc played last gets a gold ring outside its cream rim,
+   so the freshest move reads at a glance. Both bands sit on the dark hole,
+   where gold and cream keep their measured contrast. Like .c4-win,
+   .reversi-last re-lists the .c4-disc rim, because a box-shadow replaces
+   the whole property. */
+.reversi-ready {
+  box-shadow: inset 0 0 0 2px var(--c-c4-gold);
+}
+.reversi-last {
+  box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8), 0 0 0 3px var(--c-c4-gold);
+}
+
 /* Pig: the die — a warm white cube with a soft drop shadow and a lit top
    edge, sitting on the wooden panel like a real die on a table. */
 .pig-die {
