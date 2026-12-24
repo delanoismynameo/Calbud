@@ -3,6 +3,7 @@ import { useMealMatchGame } from './useMealMatchGame'
 import { useConnect4Game } from './useConnect4Game'
 import { usePigGame } from './usePigGame'
 import { useReversiGame } from './useReversiGame'
+import { useDotsGame } from './useDotsGame'
 import { combinedWins } from './gameWins'
 import { GameThumbnail } from './GameThumbnail'
 import { usePartnerOnline } from './presence'
@@ -12,7 +13,7 @@ import type { Profile } from '../lib/types'
 // The combined score at the top adds the tallies of all games together; the
 // Us page card shows the same combined number.
 
-export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi'
+export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots'
 
 interface Props {
   householdId: string
@@ -28,9 +29,10 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   const { game: pig } = usePigGame(householdId)
   const { game: mealMatch } = useMealMatchGame(householdId)
   const { game: reversi } = useReversiGame(householdId)
+  const { game: dots } = useDotsGame(householdId)
   const partnerOnline = usePartnerOnline()
 
-  const total = combinedWins([c4, mancala, pig, mealMatch, reversi], me.id, partner.id)
+  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots], me.id, partner.id)
 
   const winsLine = (wins_one: number, wins_two: number, player_one: string) => {
     // Show the tally with each name beside their own number.
@@ -83,6 +85,13 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
       blurb: 'Trap discs between two of yours to flip them — most discs wins.',
       wins: reversi ? winsLine(reversi.wins_one, reversi.wins_two, reversi.player_one) : null,
       badge: reversi ? stateBadge(reversi.status, reversi.turn, reversi.player_one) : null,
+    },
+    {
+      id: 'dots',
+      name: 'Dots & Boxes',
+      blurb: 'Complete the fourth side of a square to take it — most squares wins.',
+      wins: dots ? winsLine(dots.wins_one, dots.wins_two, dots.player_one) : null,
+      badge: dots ? stateBadge(dots.status, dots.turn, dots.player_one) : null,
     },
   ]
 

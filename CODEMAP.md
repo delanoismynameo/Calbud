@@ -110,6 +110,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 ### src/game/
 - `BoardSizePicker.tsx`: BoardSizePicker. _The board-size buttons both mini games offer, on the start screen and in the Options card. Same look as the difficulty buttons. Mancala…_
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `Dots.tsx`: Dots (default)
 - `GameChip.tsx`: GameChip. _A small header chip button on the mini game screens: the Options ("•••") chip and the mode toggle ("vs Computer" / "With partner") look the…_
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
 - `GameThumbnail.tsx`: GameThumbnail. _A small decorative board icon for the games hub rows: the same wood, pit, marble and die tokens the real boards use, so a thumbnail never…_
@@ -127,6 +128,9 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `connect4.ts` (tested): ROWS, COLS, CELLS, SUPER_ROWS, SUPER_COLS, SUPER_CELLS, dimsFor, sizeOfCells, WIN_LENGTHS, DEFAULT_WIN_LENGTH, isWinLength, other, C4_PALETTE, similarColors, defaultGameColors, defaultColorsOrdered, discGradient, emptyBoard, timerRemaining, formatClock, shouldBuzz, isBoardFull, findWinLine, applyMove, lastLandedCell; types: BoardDims, Player, Cell, Board, GameStatus, WinLength, MoveOutcome, DiscColors, GameTimer. _Connect Four rules, kept apart from the screen so they can be tested. The board is row-major: index = row * cols + col, row 0 is the top. A…_
 - `connect4Api.ts` (tested): fetchConnect4Game, saveConnect4Game, notifyTurnPush, notifyGameOverPush; types: C4LastMove, Connect4Game. _One shared game row per household: both players read and update the same row._
 - `difficulty.ts` (tested): DIFFICULTY_KEY, isDifficulty, useDifficulty; types: Difficulty. _How hard the computer plays. "Chill" plays the friendly basics; "savy" looks one move further (see c4Computer.ts and mancalaComputer.ts).…_
+- `dotsApi.ts`: fetchDotsGame, saveDotsGame; types: DotsGame. _One shared Dots and Boxes row per household, exactly like reversi_games: both players read and update the same row. The lines and boxes are…_
+- `dotsComputer.ts` (tested): computerDotsLine. _The computer opponent for Dots and Boxes, at two levels. "Chill" grabs any square it can take and otherwise plays safe when it can spot a…_
+- `dotsRules.ts` (tested): DOTS_BOX_COLS, DOTS_BOX_ROWS, DOTS_BOXES, DOTS_H_ROWS, DOTS_H_LINES, DOTS_V_COLS, DOTS_V_LINES, DOTS_LINES, other, emptyDotsState, horizontalLine, verticalLine, linesOfBox, boxesOfLine, sidesClaimed, isLineLegal, describeLine, boxName, dotsScores, dotsBoardFull, dotsWinner, applyDotsMove, isDotsState, isDotsLastMove; types: Player, DotsValue, DotsState, DotsStatus, DotsLastMove, DotsMoveResult. _Dots and Boxes rules, kept apart from the screen so they can be tested. The board is a 5 x 5 grid of squares (25 boxes) drawn between dots:…_
 - `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
 - `gameOutcome.ts` (tested): tallyLine, gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
 - `gameWins.ts` (tested): combinedWins; types: GameWins. _The mini games hub: every game keeps its own win tallies on its shared row (wins_one for player_one, wins_two for the other). This helper…_
@@ -149,6 +153,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `turnAlerts.tsx`: useTurnAlerts, AlertsSection. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
 - `undo.ts` (tested): UNDO_HISTORY_CAP, pushUndo, undoTo, undoSteps. _Snapshot-based undo for the "vs computer" mini games. Before every move (the human's and the computer's) the screen pushes the state it is…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
+- `useDotsGame.ts`: useDotsGame. _The household's shared Dots and Boxes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name:…_
 - `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
 - `useMealMatchGame.ts`: useMealMatchGame. _The household's shared Meal Match game, live-updated for both players. The channel name is unique per mount so a fast remount cannot attach…_
@@ -299,3 +304,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261220000000_pig.sql`
 - `20261220000100_meal_match.sql`
 - `20261221000000_reversi.sql`
+- `20261224000000_dots.sql`

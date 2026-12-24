@@ -16,6 +16,7 @@ import Mancala from '../game/Mancala'
 import Pig from '../game/Pig'
 import MealMatch from '../game/MealMatch'
 import Reversi from '../game/Reversi'
+import Dots from '../game/Dots'
 import MiniGames from '../game/MiniGames'
 import { PresenceProvider } from '../game/presence'
 import { useConnect4Game } from '../game/useConnect4Game'
@@ -23,6 +24,7 @@ import { useMancalaGame } from '../game/useMancalaGame'
 import { usePigGame } from '../game/usePigGame'
 import { useMealMatchGame } from '../game/useMealMatchGame'
 import { useReversiGame } from '../game/useReversiGame'
+import { useDotsGame } from '../game/useDotsGame'
 import { combinedWins } from '../game/gameWins'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
@@ -30,15 +32,15 @@ import { installPrompt } from '../pwa/installPromptInstance'
 import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
-  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | null>(null)
+  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
-  // The push deep link (#/us?game=connect4|mancala|pig|meal-match|reversi|hub) opens that screen
+  // The push deep link (#/us?game=connect4|mancala|pig|meal-match|reversi|dots|hub) opens that screen
   // right away. The param is dropped at once, so the same link works again
   // and the address stays clean.
   useEffect(() => {
     const wanted = new URLSearchParams(location.search).get('game')
-    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'meal-match' && wanted !== 'reversi' && wanted !== 'hub') return
+    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'meal-match' && wanted !== 'reversi' && wanted !== 'dots' && wanted !== 'hub') return
     setViewing(wanted === 'hub' ? 'minigames' : wanted)
     navigate('/us', { replace: true })
   }, [location.search, navigate])
@@ -49,7 +51,8 @@ export default function Us() {
   const { game: pigGame } = usePigGame(household?.id)
   const { game: mealMatchGame } = useMealMatchGame(household?.id)
   const { game: reversiGame } = useReversiGame(household?.id)
-  const totalWins = combinedWins([c4Game, mancalaGame, pigGame, mealMatchGame, reversiGame], profile?.id, partner?.id)
+  const { game: dotsGame } = useDotsGame(household?.id)
+  const totalWins = combinedWins([c4Game, mancalaGame, pigGame, mealMatchGame, reversiGame, dotsGame], profile?.id, partner?.id)
 
   const canInstall = useCanInstall()
 
@@ -111,6 +114,13 @@ export default function Us() {
     return (
       <PresenceProvider householdId={household.id} me={profile} partner={partner}>
         <Reversi householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+      </PresenceProvider>
+    )
+  }
+  if (viewing === 'dots' && household && partner && profile) {
+    return (
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <Dots householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
       </PresenceProvider>
     )
   }

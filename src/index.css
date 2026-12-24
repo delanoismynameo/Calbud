@@ -24,6 +24,8 @@
   /* Pig: a real die stays white in every room — warm white face, dark warm
      pips, in both themes. */
   --c-pig-die: #fffdf7; --c-pig-pip: #3d2c2c;
+  /* Dots & Boxes: cream dots on the dark carved inset, in both themes. */
+  --c-game-dot: #fffbf5;
   --card-shadow: 0 2px 8px rgba(61, 44, 44, 0.05);
 }
 :root.dark {
@@ -42,6 +44,7 @@
   --c-c4-gold: #fbbf24;
   --c-mancala-board-a: #55402a; --c-mancala-board-b: #40301f; --c-mancala-hole: #221609;
   --c-pig-die: #f3ece1; --c-pig-pip: #241c14;
+  --c-game-dot: #fffbf5;
   --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
@@ -82,6 +85,7 @@
   --color-mancala-hole: var(--c-mancala-hole);
   --color-pig-die: var(--c-pig-die);
   --color-pig-pip: var(--c-pig-pip);
+  --color-game-dot: var(--c-game-dot);
   --shadow-card: var(--card-shadow);
 }
 
@@ -246,6 +250,24 @@ body {
 }
 .reversi-last {
   box-shadow: 0 0 0 1px rgba(255, 250, 245, 0.8), 0 0 0 3px var(--c-c4-gold);
+}
+
+/* Dots & Boxes: a line's tap area. It runs from dot to dot and 22px to each
+   side, with the corners cut at 45 degrees so lines that meet at a dot never
+   overlap. The very middle of a square belongs to no line, so a tap there
+   can't draw the wrong one. */
+.dots-tap-h::after,
+.dots-tap-v::after {
+  content: '';
+  position: absolute;
+}
+.dots-tap-h::after {
+  inset: -14px -8px;
+  clip-path: polygon(0 50%, 22px 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 22px 100%);
+}
+.dots-tap-v::after {
+  inset: -8px -14px;
+  clip-path: polygon(50% 0, 100% 22px, 100% calc(100% - 22px), 50% 100%, 0 calc(100% - 22px), 0 22px);
 }
 
 /* Pig: the die — a warm white cube with a soft drop shadow and a lit top

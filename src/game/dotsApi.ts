@@ -1,0 +1,42 @@
+import { supabase } from '../lib/supabase'
+import type { DotsLastMove, DotsStatus, DotsValue, Player } from './dotsRules'
+
+// One shared Dots and Boxes row per household, exactly like reversi_games:
+// both players read and update the same row. The lines and boxes are the
+// 60-line and 25-square arrays from dotsRules; last_move records the
+// freshest line so the waiting phone can ring it and say what happened.
+export interface DotsGame {
+  household_id: string
+  player_one: string
+  lines: DotsValue[]
+  boxes: DotsValue[]
+  // Which player (0 = player_one, 1 = the other) started this game; new
+  // games alternate it, so nobody starts twice in a row.
+  started_by: Player
+  turn: Player
+  status: DotsStatus
+  winner: Player | null
+  wins_one: number
+  wins_two: number
+  // The last line drawn: {player, line, captured}. Null on a fresh game
+  // or after a reset.
+  last_move: DotsLastMove | null
+  updated_at: string
+}
+
+export async function fetchDotsGame(householdId: string): Promise<DotsGame | null> {
+  const { data, error } = await supabase
+    .from('dots_games')
+    .select('*')
+    .eq('household_id', householdId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function saveDotsGame(game: DotsGame): Promise<void> {
+  const { error } = await supabase
+    .from('dots_games')
+    .upsert(game, { onConflict: 'household_id' })
+  if (error) throw new Error(error.message)
+}

@@ -5,7 +5,27 @@ import { DieFace } from './Pig'
 // marble and die tokens the real boards use, so a thumbnail never drifts
 // from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' }) {
+  if (game === 'dots') {
+    // The wooden panel with a dark inset holding a tiny dot grid: one square
+    // already taken and one line drawn, like a game in its first minutes.
+    // The inset is what lets the cream dots and red square clear 3:1.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1">
+        <span className="w-full h-full rounded-lg bg-c4-hole grid grid-cols-3 grid-rows-3 gap-0.5 p-0.5">
+          <span className="flex items-center justify-center"><span className="w-1.5 h-1.5 rounded-full bg-game-dot" /></span>
+          <span className="flex items-center"><span className="w-full h-[3px] rounded-full" style={{ backgroundColor: C4_PALETTE[0] }} /></span>
+          <span className="flex items-center justify-center"><span className="w-1.5 h-1.5 rounded-full bg-game-dot" /></span>
+          <span className="flex items-center"><span className="h-full w-[3px] rounded-full bg-white/40" /></span>
+          <span className="rounded-[3px] flex items-center justify-center" style={{ backgroundColor: C4_PALETTE[0] }} />
+          <span className="flex items-center"><span className="h-full w-[3px] rounded-full bg-white/40" /></span>
+          <span className="flex items-center justify-center"><span className="w-1.5 h-1.5 rounded-full bg-game-dot" /></span>
+          <span className="flex items-center"><span className="w-full h-[3px] rounded-full bg-white/40" /></span>
+          <span className="flex items-center justify-center"><span className="w-1.5 h-1.5 rounded-full bg-game-dot" /></span>
+        </span>
+      </span>
+    )
+  }
   if (game === 'reversi') {
     // The wooden panel with two facing discs, like the opening position:
     // black on one side, white on the other.

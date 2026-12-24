@@ -43,6 +43,7 @@ const mancalaGames = []
 const pigGames = []
 const mealMatchGames = []
 const reversiGames = []
+const dotsGames = []
 // Start with Alice already in her own household, so the add-food flow is reachable.
 if (process.argv.includes('--in-household')) {
   households['h-alice'] = { id: 'h-alice', name: "Alice's household", invite_code: 'zzzz9999', created_at: '2026-10-27T00:00:00Z' }
@@ -458,7 +459,27 @@ http.createServer((req, res) => {
       if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
-    if (url.pathname === '/__state') return send(res, 200, { photos: [...photos.keys()], foods, mealLogs, waterLogs, mealPrep, menuSlots, groceryExtras, groceryTicks, activities, connect4Games, mancalaGames, pigGames, mealMatchGames, reversiGames })
+    // dots_games: one shared row per household, same rules as mancala_games.
+    if (url.pathname === '/rest/v1/dots_games') {
+      const mine = profiles[ME].household_id
+      const fs = filters(url).filter((f) => f.k !== 'on_conflict')
+      if (req.method === 'POST') {
+        const savedRows = []
+        for (const row of [].concat(JSON.parse(body))) {
+          if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "dots_games"', 403)
+          const existing = dotsGames.find((g) => g.household_id === mine)
+          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          else dotsGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
+          savedRows.push({ household_id: row.household_id })
+        }
+        return single ? send(res, 201, savedRows[0]) : send(res, 201, savedRows)
+      }
+      const hit = dotsGames.filter((g) => mine && g.household_id === mine && match(g, fs))
+      if (req.method === 'GET') return send(res, 200, hit)
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
+    }
+    if (url.pathname === '/__state') return send(res, 200, { photos: [...photos.keys()], foods, mealLogs, waterLogs, mealPrep, menuSlots, groceryExtras, groceryTicks, activities, connect4Games, mancalaGames, pigGames, mealMatchGames, reversiGames, dotsGames })
     if (url.pathname === '/rest/v1/rpc/create_household') {
       if (profiles[ME].household_id) return pgErr(res, 'create_household: you are already in a household')
       const id = randomUUID()
