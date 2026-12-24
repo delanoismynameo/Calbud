@@ -1,11 +1,12 @@
 import { C4_PALETTE } from './connect4'
 import { DieFace } from './Pig'
+import { DominoFace } from './DominoFace'
 
 // A small decorative board icon for the games hub rows: the same wood, pit,
 // marble and die tokens the real boards use, so a thumbnail never drifts
 // from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' }) {
   if (game === 'dots') {
     // The wooden panel with a dark inset holding a tiny dot grid: one square
     // already taken and one line drawn, like a game in its first minutes.
@@ -23,6 +24,39 @@ export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' |
           <span className="flex items-center"><span className="w-full h-[3px] rounded-full bg-white/40" /></span>
           <span className="flex items-center justify-center"><span className="w-1.5 h-1.5 rounded-full bg-game-dot" /></span>
         </span>
+      </span>
+    )
+  }
+  if (game === 'tic-tac-toe') {
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1 grid grid-cols-3 grid-rows-3 gap-0.5">
+        {Array.from({ length: 9 }, (_, i) => (
+          <span key={i} className="rounded-[3px] bg-c4-hole flex items-center justify-center min-h-0 text-[10px] leading-none font-extrabold text-white">
+            {i === 0 || i === 8 ? 'X' : i === 4 ? 'O' : ''}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  if (game === 'gomoku') {
+    // A diagonal run of dark stones with light ones beside it.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1 grid grid-cols-3 gap-0.5">
+        {Array.from({ length: 9 }, (_, i) => (
+          <span key={i} className="rounded-[3px] bg-c4-hole flex items-center justify-center p-px">
+            {i % 4 === 0 && <span className="w-full h-full rounded-full c4-disc bg-stone-dark" />}
+            {(i === 1 || i === 5) && <span className="w-full h-full rounded-full c4-disc bg-game-dot" />}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  if (game === 'dominoes') {
+    // Two joined tiles, matching threes touching.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1 flex flex-col items-center justify-center gap-0.5">
+        <DominoFace a={6} b={3} vertical={false} className="w-8 h-4" />
+        <DominoFace a={3} b={5} vertical={false} className="w-8 h-4" />
       </span>
     )
   }

@@ -36,6 +36,7 @@ import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
+import { ScoreStrip } from './ScoreStrip'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
@@ -516,7 +517,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
       // A dot on the crossing.
       return (
         <span key={key} className="flex items-center justify-center">
-          <span aria-hidden="true" className="w-3.5 h-3.5 rounded-full bg-game-dot" />
+          <span aria-hidden="true" className="w-3.5 h-3.5 dots-dot rounded-full bg-game-dot" />
         </span>
       )
     }
@@ -567,7 +568,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
         // neighbouring squares' cells (z-10 keeps the hit there).
         className={`group relative z-10 flex items-center justify-center w-full h-full outline-none ${isVertical ? 'dots-tap-v' : 'dots-tap-h'}`}>
         <span
-          className={`rounded-full ${isVertical ? 'h-full w-1.5' : 'w-full h-1.5'} ${isLast ? 'c4-last' : taken ? 'c4-disc' : myTurn ? 'bg-white/50 group-hover:bg-white group-focus-visible:bg-white group-active:bg-white' : 'bg-white/50'}`}
+          className={`rounded-full ${isVertical ? 'h-full w-1.5' : 'w-full h-1.5'} ${isLast ? 'c4-last' : taken ? 'c4-disc' : myTurn ? 'bg-white/60 group-hover:bg-white group-focus-visible:bg-white group-active:bg-white' : 'bg-white/60'}`}
           style={owner !== null ? { backgroundColor: lineColor(owner) } : undefined}
         />
       </button>
@@ -684,10 +685,10 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
             })}
           </div>
 
-          {/* The wooden panel holds two dark carved insets: the dot grid, and
-              below it the square counts, where each name carries its color. */}
+          {/* The wooden panel: the dot grid straight on the wood, and below it
+              the square counts, where each name carries its color. */}
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
-            <div className="bg-mancala-hole rounded-2xl p-2">
+            <div className="p-1">
               <div
                 className="grid w-full aspect-square"
                 style={{
@@ -697,18 +698,13 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
                 {Array.from({ length: 121 }, (_, i) => renderCell(Math.floor(i / 11), i % 11))}
               </div>
             </div>
-            <div className="bg-mancala-hole rounded-2xl px-3 py-2 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                {[myPlayer, other(myPlayer)].map((player) => (
-                  <p key={player} className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-white">
-                    <span aria-hidden="true" className="shrink-0 w-3 h-3 rounded-sm c4-disc" style={{ backgroundColor: lineColor(player) }} />
-                    <span className="truncate">{player === myPlayer ? me.display_name : rivalName}</span>
-                    <span className="text-lg font-extrabold tabular-nums leading-none">{scores ? scores[player] : 0}</span>
-                  </p>
-                ))}
-              </div>
-              <p className="text-center text-xs text-white/80">{actionLine}</p>
-            </div>
+            <ScoreStrip
+              sides={[
+                { name: me.display_name, score: scores ? scores[myPlayer] : 0, mark: <span className="w-3 h-3 rounded-sm c4-disc" style={{ backgroundColor: lineColor(myPlayer) }} /> },
+                { name: rivalName, score: scores ? scores[other(myPlayer)] : 0, mark: <span className="w-3 h-3 rounded-sm c4-disc" style={{ backgroundColor: lineColor(other(myPlayer)) }} /> },
+              ]}
+              line={actionLine}
+            />
           </div>
 
           <div className="flex items-center justify-center gap-3">

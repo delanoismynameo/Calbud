@@ -1,0 +1,41 @@
+import { supabase } from '../lib/supabase'
+import type { GomokuLastMove, GomokuStatus, Player, GomokuBoard } from './gomokuRules'
+
+// One shared Gomoku row per household, exactly like reversi_games: both
+// players read and update the same row. The board is the 100-cell array from
+// gomokuRules; last_move records the freshest placement so the waiting phone
+// can ring the stone that landed and say what just happened.
+export interface GomokuGame {
+  household_id: string
+  player_one: string
+  // The 10 x 10 board, row-major: 0 empty, 1 for player one, 2 for the other.
+  board: GomokuBoard
+  // Which player (0 = player_one, 1 = the other) started this game; new
+  // games alternate it, so nobody plays first twice in a row.
+  started_by: Player
+  turn: Player
+  status: GomokuStatus
+  winner: Player | null
+  wins_one: number
+  wins_two: number
+  // The last placement: {player, cell}. Null on a fresh game or after a reset.
+  last_move: GomokuLastMove | null
+  updated_at: string
+}
+
+export async function fetchGomokuGame(householdId: string): Promise<GomokuGame | null> {
+  const { data, error } = await supabase
+    .from('gomoku_games')
+    .select('*')
+    .eq('household_id', householdId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function saveGomokuGame(game: GomokuGame): Promise<void> {
+  const { error } = await supabase
+    .from('gomoku_games')
+    .upsert(game, { onConflict: 'household_id' })
+  if (error) throw new Error(error.message)
+}

@@ -1,12 +1,11 @@
-// Sends the mini game "your turn" web push (Connect Four, Mancala, Pig, Meal
-// Match, Reversi and Dots & Boxes share this function and the connect4_push
-// opt-in). The player who just moved calls this right after their save
-// succeeds; it reads the opponent's opt-in and subscription with the service
-// role (rows the mover's own client cannot see) and sends the notification
-// when the opponent opted in.
+// Sends the mini game "your turn" web push (every mini game in GAMES below
+// shares this function and the connect4_push opt-in). The player who just
+// moved calls this right after their save succeeds; it reads the opponent's
+// opt-in and subscription with the service role (rows the mover's own client
+// cannot see) and sends the notification when the opponent opted in.
 //
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
-// POST { household_id: string, game?: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots', kind?: 'gameover' } -> { sent: boolean }
+// POST { household_id: string, game?: a key of GAMES, kind?: 'gameover' } -> { sent: boolean }
 // Without `kind`: the mover's "your turn" nudge (gated on the row's turn).
 // With kind 'gameover': a "the game ended" nudge whose message is derived
 // from the row itself (winner, tally, timeout) — never from the caller.
@@ -32,6 +31,20 @@ const CORS = {
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+}
+
+// Every mini game: the id the app sends (also its deep link), its table and
+// the name the notification shows. A new game only needs a line here.
+const GAMES: Record<string, { table: string; name: string }> = {
+  connect4: { table: 'connect4_games', name: 'Connect Four' },
+  mancala: { table: 'mancala_games', name: 'Mancala' },
+  pig: { table: 'pig_games', name: 'Pig' },
+  'meal-match': { table: 'meal_match_games', name: 'Meal Match' },
+  reversi: { table: 'reversi_games', name: 'Reversi' },
+  dots: { table: 'dots_games', name: 'Dots & Boxes' },
+  'tic-tac-toe': { table: 'tic_tac_toe_games', name: 'Tic Tac Toe' },
+  gomoku: { table: 'gomoku_games', name: 'Gomoku' },
+  dominoes: { table: 'dominoes_games', name: 'Dominoes' },
 }
 
 interface GameRow {
@@ -70,10 +83,9 @@ Deno.serve(async (req) => {
   if (!householdId) return reply(400, { error: 'Send household_id' })
   // Shared by the mini games: each game reads its own table; anything else is
   // Connect Four (the default, so older clients keep working).
-  const game = body.game === 'mancala' || body.game === 'pig' || body.game === 'meal-match' || body.game === 'reversi' || body.game === 'dots' ? body.game : 'connect4'
+  const game = typeof body.game === 'string' && Object.hasOwn(GAMES, body.game) ? body.game : 'connect4'
+  const { table, name: gameName } = GAMES[game]
   const kind = body.kind === 'gameover' ? 'gameover' : undefined
-  const table = game === 'mancala' ? 'mancala_games' : game === 'pig' ? 'pig_games' : game === 'meal-match' ? 'meal_match_games' : game === 'reversi' ? 'reversi_games' : game === 'dots' ? 'dots_games' : 'connect4_games'
-  const gameName = game === 'mancala' ? 'Mancala' : game === 'pig' ? 'Pig' : game === 'meal-match' ? 'Meal Match' : game === 'reversi' ? 'Reversi' : game === 'dots' ? 'Dots & Boxes' : 'Connect Four'
 
   const { data: gameData } = await admin
     .from(table)

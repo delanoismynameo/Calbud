@@ -4,6 +4,9 @@ import { useConnect4Game } from './useConnect4Game'
 import { usePigGame } from './usePigGame'
 import { useReversiGame } from './useReversiGame'
 import { useDotsGame } from './useDotsGame'
+import { useTicTacToeGame } from './useTicTacToeGame'
+import { useGomokuGame } from './useGomokuGame'
+import { useDominoesGame } from './useDominoesGame'
 import { combinedWins } from './gameWins'
 import { GameThumbnail } from './GameThumbnail'
 import { usePartnerOnline } from './presence'
@@ -13,7 +16,7 @@ import type { Profile } from '../lib/types'
 // The combined score at the top adds the tallies of all games together; the
 // Us page card shows the same combined number.
 
-export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots'
+export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes'
 
 interface Props {
   householdId: string
@@ -30,9 +33,12 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   const { game: mealMatch } = useMealMatchGame(householdId)
   const { game: reversi } = useReversiGame(householdId)
   const { game: dots } = useDotsGame(householdId)
+  const { game: ticTacToe } = useTicTacToeGame(householdId)
+  const { game: gomoku } = useGomokuGame(householdId)
+  const { game: dominoes } = useDominoesGame(householdId)
   const partnerOnline = usePartnerOnline()
 
-  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots], me.id, partner.id)
+  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots, ticTacToe, gomoku, dominoes], me.id, partner.id)
 
   const winsLine = (wins_one: number, wins_two: number, player_one: string) => {
     // Show the tally with each name beside their own number.
@@ -92,6 +98,27 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
       blurb: 'Complete the fourth side of a square to take it — most squares wins.',
       wins: dots ? winsLine(dots.wins_one, dots.wins_two, dots.player_one) : null,
       badge: dots ? stateBadge(dots.status, dots.turn, dots.player_one) : null,
+    },
+    {
+      id: 'tic-tac-toe',
+      name: 'Tic Tac Toe',
+      blurb: 'Three in a row wins, a full board is a draw.',
+      wins: ticTacToe ? winsLine(ticTacToe.wins_one, ticTacToe.wins_two, ticTacToe.player_one) : null,
+      badge: ticTacToe ? stateBadge(ticTacToe.status, ticTacToe.turn, ticTacToe.player_one) : null,
+    },
+    {
+      id: 'gomoku',
+      name: 'Gomoku',
+      blurb: 'Place stones and line up five in a row to win.',
+      wins: gomoku ? winsLine(gomoku.wins_one, gomoku.wins_two, gomoku.player_one) : null,
+      badge: gomoku ? stateBadge(gomoku.status, gomoku.turn, gomoku.player_one) : null,
+    },
+    {
+      id: 'dominoes',
+      name: 'Dominoes',
+      blurb: 'Match the numbers and be first to play all your tiles.',
+      wins: dominoes ? winsLine(dominoes.wins_one, dominoes.wins_two, dominoes.player_one) : null,
+      badge: dominoes ? stateBadge(dominoes.status, dominoes.turn, dominoes.player_one) : null,
     },
   ]
 
