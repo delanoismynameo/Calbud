@@ -158,7 +158,7 @@ function Seeds({ count, compact = false }: { count: number; compact?: boolean })
   if (count === 0) return null
   const size = compact ? zigzagSeedSize(count) : seedSize(count)
   return (
-    <span aria-hidden="true" className="flex flex-wrap content-center items-center justify-center w-full h-full p-[10%]" style={{ gap: SEED_GROUP_GAP }}>
+    <span aria-hidden="true" className="absolute inset-[10%] flex flex-wrap content-center items-center justify-center" style={{ gap: SEED_GROUP_GAP }}>
       {seedPiles(count, size)}
     </span>
   )
@@ -986,7 +986,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                                 aria-label={mine
                                   ? `Your pit: ${view.board[slot]} seeds. Tap to sow ${view.board[slot]}.`
                                   : `${rivalName}'s pit: ${view.board[slot]} seeds`}
-                                className={`aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
+                                className={`relative aspect-square rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
                                   mine && myTurn && view.board[slot] > 0 ? 'mancala-ready' : ''
                                 } ${view.status === 'playing' && view.last_move?.pit === slot ? 'mancala-last' : ''}`}>
                                 <Seeds count={view.board[slot]} compact />
@@ -1025,7 +1025,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                             data-slot={myPit}
                             onClick={() => { void move(myPit) }}
                             aria-label={`Your pit: ${view.board[myPit]} seeds. Tap to sow ${view.board[myPit]}.`}
-                            className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
+                            className={`relative aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white font-bold tabular-nums disabled:cursor-default ${
                               myTurn && view.board[myPit] > 0 ? 'mancala-ready' : ''
                             } ${view.status === 'playing' && view.last_move?.pit === myPit ? 'mancala-last' : ''}`}>
                             <Seeds count={view.board[myPit]} />
@@ -1035,7 +1035,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                             disabled
                             data-slot={theirPit}
                             aria-label={`${rivalName}'s pit: ${view.board[theirPit]} seeds`}
-                            className={`aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default ${
+                            className={`relative aspect-[7/5] rounded-full bg-mancala-hole shadow-inner overflow-hidden flex items-center justify-center text-white/90 font-bold tabular-nums cursor-default ${
                               view.status === 'playing' && view.last_move?.pit === theirPit ? 'mancala-last' : ''
                             }`}>
                             <Seeds count={view.board[theirPit]} />

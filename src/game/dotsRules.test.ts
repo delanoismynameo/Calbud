@@ -16,11 +16,12 @@ import {
   other,
   sidesClaimed,
   verticalLine,
-  DOTS_BOXES,
-  DOTS_LINES,
   type DotsState,
   type Player,
 } from './dotsRules'
+
+const DOTS_LINES = 60
+const DOTS_BOXES = 25
 
 // Builds a state from a list of claimed line indices (everything claimed
 // counts as player 1; the AI and the side math never read the owner).
@@ -205,7 +206,7 @@ describe('isDotsLastMove', () => {
     expect(isDotsLastMove({ player: 1, line: 59, captured: true })).toBe(true)
     expect(isDotsLastMove(null)).toBe(false)
     expect(isDotsLastMove({ player: 2, line: 12, captured: false })).toBe(false)
-    expect(isDotsLastMove({ player: 0, line: DOTS_LINES, captured: false })).toBe(false)
+    expect(isDotsLastMove({ player: 0, line: 112, captured: false })).toBe(false)
     expect(isDotsLastMove({ player: 0, line: 12, captured: 'yes' })).toBe(false)
   })
 })

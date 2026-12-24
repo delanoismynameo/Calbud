@@ -36,21 +36,26 @@ describe('computerGomokuMove', () => {
   })
 
   it('savy plays the centre e5 (cell 44) on a fresh board', () => {
-    // The board is empty, so every cell is equally active — best() stays at
-    // its worst score and bestCells stays empty. pickBetween then falls back
-    // to the stone nearest the centre, e5, every time.
     for (let i = 0; i < 20; i++) {
       const cell = computerGomokuMove(emptyGomokuBoard(), 0, 'savy')
       expect(cell).toBe(44)
     }
   })
 
-  it('chill plays an open stone in the centre on a fresh board', () => {
-    // The busiest stone on an empty board is e5 (cell 44): eight open
-    // neighbours, more than any edge or corner.
+  it('chill plays the centre on a fresh board', () => {
     for (let i = 0; i < 20; i++) {
       const cell = computerGomokuMove(emptyGomokuBoard(), 0, 'chill')
       expect(cell).toBe(44)
+    }
+  })
+
+  it('both levels stop an open three', () => {
+    // White has e4-e5-e6 with both ends open: left alone it makes an open four.
+    const board = boardWith([0, 9], [34, 44, 54])
+    for (let i = 0; i < 20; i++) {
+      for (const level of ['chill', 'savy'] as const) {
+        expect([14, 24, 64, 74]).toContain(computerGomokuMove(board, 0, level))
+      }
     }
   })
 })

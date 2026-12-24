@@ -1,15 +1,18 @@
 import { supabase } from '../lib/supabase'
-import type { GomokuLastMove, GomokuStatus, Player, GomokuBoard } from './gomokuRules'
+import type { GomokuLastMove, GomokuStatus, Player, GomokuBoard, GomokuWinLength } from './gomokuRules'
 
 // One shared Gomoku row per household, exactly like reversi_games: both
-// players read and update the same row. The board is the 100-cell array from
+// players read and update the same row. The board is the cell array from
 // gomokuRules; last_move records the freshest placement so the waiting phone
 // can ring the stone that landed and say what just happened.
 export interface GomokuGame {
   household_id: string
   player_one: string
-  // The 10 x 10 board, row-major: 0 empty, 1 for player one, 2 for the other.
+  // The board (10 x 10 or 13 x 13), row-major: 0 empty, 1 for player one, 2
+  // for the other.
   board: GomokuBoard
+  // How many in a row win.
+  win_length: GomokuWinLength
   // Which player (0 = player_one, 1 = the other) started this game; new
   // games alternate it, so nobody plays first twice in a row.
   started_by: Player

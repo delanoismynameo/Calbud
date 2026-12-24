@@ -1,15 +1,17 @@
 import { supabase } from '../lib/supabase'
-import type { DotsLastMove, DotsStatus, DotsValue, Player } from './dotsRules'
+import type { DotsLastMove, DotsRules, DotsStatus, DotsValue, Player } from './dotsRules'
 
 // One shared Dots and Boxes row per household, exactly like reversi_games:
 // both players read and update the same row. The lines and boxes are the
-// 60-line and 25-square arrays from dotsRules; last_move records the
+// arrays from dotsRules; last_move records the
 // freshest line so the waiting phone can ring it and say what happened.
 export interface DotsGame {
   household_id: string
   player_one: string
   lines: DotsValue[]
   boxes: DotsValue[]
+  // Which side wins, the one with the most or the fewest squares.
+  rules: DotsRules
   // Which player (0 = player_one, 1 = the other) started this game; new
   // games alternate it, so nobody starts twice in a row.
   started_by: Player

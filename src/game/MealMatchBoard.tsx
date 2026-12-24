@@ -28,20 +28,22 @@ export default function MealMatchBoard({ state, myPlayer, rivalName, canPlay, on
             onClick={() => { onFlip(card) }}
             aria-label={label}
             aria-pressed={state.selected.includes(card)}
-            className={`aspect-square rounded-2xl border-2 shadow-card flex flex-col items-center justify-center gap-0.5 p-1 disabled:cursor-default ${
+            className={`relative aspect-square rounded-2xl border-2 shadow-card disabled:cursor-default ${
               faceUp
                 ? owner !== null ? 'bg-coral-light border-ink text-ink' : 'bg-card border-ink text-ink'
                 : 'bg-game-accent border-game-accent text-white'
             }`}>
-            {faceUp ? (
-              <>
-                <span aria-hidden="true" className="text-2xl leading-none">{foodInfo.emoji}</span>
-                <span className="text-[10px] font-bold leading-tight">{foodInfo.label}</span>
-                {owner !== null && <span aria-hidden="true" className="text-xs font-extrabold">✓</span>}
-              </>
-            ) : (
-              <span aria-hidden="true" className="text-2xl font-extrabold">?</span>
-            )}
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 p-1">
+              {faceUp ? (
+                <>
+                  <span aria-hidden="true" className="text-2xl leading-none">{foodInfo.emoji}</span>
+                  <span className="text-[10px] font-bold leading-tight">{foodInfo.label}</span>
+                  {owner !== null && <span aria-hidden="true" className="text-xs font-extrabold">✓</span>}
+                </>
+              ) : (
+                <span aria-hidden="true" className="text-2xl font-extrabold">?</span>
+              )}
+            </span>
           </button>
         )
       })}

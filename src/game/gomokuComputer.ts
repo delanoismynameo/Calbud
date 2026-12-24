@@ -1,180 +1,110 @@
 import type { Difficulty } from './difficulty'
-import {
-  GO_COLS,
-  other,
-  legalMoves,
-  winningLine,
-  WIN_LENGTH,
-  gomokuGameOver,
-  type GomokuBoard,
-  type GomokuCell,
-  type Player,
-} from './gomokuRules'
+import { boardWorth, cellWorth, winsAt, type Stone } from './lineSearch'
+import { DEFAULT_WIN_LENGTH, legalMoves, other, sizeOfGomoku, type GomokuBoard, type Player } from './gomokuRules'
 
-// The computer opponent for Gomoku, at two levels. "Chill" plays the most
-// open stone: the one with the most empty neighbours on the next row, so it
-// grows a wide net and blocks anything that comes. "Savy" plays one move
-// further: it takes the winning stone when it can, blocks a stone that would
-// win for the opponent, and otherwise scores by how alive the board gets for
-// itself after the opponent's best reply. Kept apart from the screen so it can
-// be tested.
+// The computer opponent for Gomoku. Both levels win when they can, block a
+// line about to be finished, and otherwise weigh every spot by the lines it
+// builds and the lines it breaks up. "Chill" looks at the board as it stands
+// and settles for any spot that is nearly the best, so it answers an open
+// three but can walk into a double threat. "Savy" reads several moves ahead.
 
-// The stone a player would place, so a helper can treat the mover and the
-// opponent by index without the screen knowing the colours.
-const stone = (player: Player): GomokuCell => (player === 0 ? 1 : 2)
+const SEARCH_DEPTH = 4
+const SEARCH_WIDTH = 8
+const WIN = 1e9
+// Blocking counts for slightly less than building: with equal chances on both
+// sides, it is better to be the one attacking.
+const BLOCKING = 0.9
+// How close to the best spot Chill's pick has to be.
+const CHILL_SLACK = 0.7
 
-const rowCol = (cell: number): [number, number] => [Math.floor(cell / GO_COLS), cell % GO_COLS]
+const stoneOf = (player: Player): Stone => (player === 0 ? 1 : 2)
 
-const inBounds = (r: number, c: number): boolean => r >= 0 && r < GO_COLS && c >= 0 && c < GO_COLS
+const pickRandom = (cells: number[], random: () => number): number =>
+  cells[Math.min(cells.length - 1, Math.floor(random() * cells.length))]
 
-// Places `player`'s stone at `cell` and says whether that move makes a line of
-// five. This is exactly what the rules call a win, so the computer never has
-// to guess — it reads the already-placed board.
-function playsFive(board: GomokuBoard, cell: number, player: GomokuCell): boolean {
-  if (board[cell] !== 0) return false
-  const board2 = board.slice()
-  board2[cell] = player
-  return winningLine(board2, cell).length >= WIN_LENGTH
-}
-
-// The number of empty spaces around `cell`, out of up to eight. A stone on the
-// edge has fewer, so this keeps edges from looking as open as the middle.
-function openness(board: GomokuBoard, cell: number): number {
-  const [r, c] = rowCol(cell)
-  let open = 0
-  for (let dr = -1; dr <= 1; dr++) {
-    for (let dc = -1; dc <= 1; dc++) {
-      if (dr === 0 && dc === 0) continue
-      const rr = r + dr
-      const cc = c + dc
-      if (inBounds(rr, cc) && board[rr * GO_COLS + cc] === 0) open++
+// Empty cells with their worth to `me`, best first. Only cells within two
+// steps of a stone matter.
+function rankCells(board: GomokuBoard, size: number, win: number, me: Stone): { cell: number; score: number }[] {
+  const foe: Stone = me === 1 ? 2 : 1
+  const near = (cell: number): boolean => {
+    const row = Math.floor(cell / size)
+    const col = cell % size
+    for (let r = Math.max(0, row - 2); r <= Math.min(size - 1, row + 2); r++) {
+      for (let c = Math.max(0, col - 2); c <= Math.min(size - 1, col + 2); c++) {
+        if (board[r * size + c] !== 0) return true
+      }
     }
+    return false
   }
-  return open
+  return legalMoves(board)
+    .filter(near)
+    .map((cell) => ({ cell, score: cellWorth(board, size, win, cell, me) + BLOCKING * cellWorth(board, size, win, cell, foe) }))
+    .sort((a, b) => b.score - a.score)
 }
 
-// How alive `cell` is for `player`: how many of its stones already lie along
-// each of the four directions. Bigger means a longer run is nearby.
-function activity(board: GomokuBoard, cell: number, p: GomokuCell): number {
-  const [r, c] = rowCol(cell)
-  let busy = 0
-  const lines: ReadonlyArray<readonly [number, number]> = [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-    [1, -1],
-  ]
-  for (const [dr, dc] of lines) {
-    for (let s = 1; s < GO_COLS; s++) {
-      const rr = r + dr * s
-      const cc = c + dc * s
-      if (!inBounds(rr, cc) || board[rr * GO_COLS + cc] !== p) break
-      busy++
-    }
-    for (let s = 1; s < GO_COLS; s++) {
-      const rr = r - dr * s
-      const cc = c - dc * s
-      if (!inBounds(rr, cc) || board[rr * GO_COLS + cc] !== p) break
-      busy++
-    }
+// The value of the position for `me`, who is to move. Tries moves on `board`
+// in place and takes them back.
+function search(board: GomokuBoard, size: number, win: number, me: Stone, depth: number, alpha: number, beta: number): number {
+  const foe: Stone = me === 1 ? 2 : 1
+  const ranked = rankCells(board, size, win, me)
+  if (ranked.length === 0) return 0
+  if (ranked.some(({ cell }) => winsAt(board, size, win, cell, me))) return WIN + depth
+  // A line the rival is about to finish leaves only the cells that stop it,
+  // and two of those can't both be stopped.
+  const threats = ranked.filter(({ cell }) => winsAt(board, size, win, cell, foe))
+  if (threats.length > 1) return -(WIN + depth - 1)
+  if (depth === 0 && threats.length === 0) return boardWorth(board, size, win, me)
+  // A forced answer is no real choice, so it doesn't use up a step.
+  const left = threats.length > 0 ? depth : depth - 1
+  let best = Number.NEGATIVE_INFINITY
+  for (const { cell } of threats.length > 0 ? threats : ranked.slice(0, SEARCH_WIDTH)) {
+    board[cell] = me
+    const score = -search(board, size, win, foe, left, -beta, -Math.max(alpha, best))
+    board[cell] = 0
+    best = Math.max(best, score)
+    if (best >= beta) break
   }
-  return busy
+  return best
 }
 
-// How far `cell` is, in grid steps, from the centre stone (e5, cell 44). Used
-// only as the final tie-break, so a first move on an empty board is the centre
-// rather than a random edge.
-function cellToCentre(cell: number): number {
-  const [r, c] = rowCol(cell)
-  return Math.abs(r - 4) + Math.abs(c - 5)
-}
-
-// Picks at random among `candidates`; kept separate so the tie-break reads
-// like the other games' computer picks.
-function pickRandom(candidates: number[]): number {
-  return candidates[Math.floor(Math.random() * candidates.length)] ?? candidates[0]
-}
-
-// A tie among the best-scoring cells resolves to one of them at random. When
-// the loop left nothing behind (every option tied at the worst score, as on a
-// fresh board) the final tie-break is the stone nearest the centre — so a game
-// opens on e5.
-function pickBetween(bestCells: number[], options: number[]): number {
-  if (bestCells.length > 0) return pickRandom(bestCells)
-  let best = Number.POSITIVE_INFINITY
-  let bestCells2: number[] = []
-  for (const cell of options) {
-    const key = cellToCentre(cell)
-    if (key < best) {
-      best = key
-      bestCells2 = [cell]
-    } else if (key === best) {
-      bestCells2.push(cell)
-    }
-  }
-  return pickRandom(bestCells2.length > 0 ? bestCells2 : options)
-}
-
-// The cell the computer plays, or null when it has no legal move.
+// The cell the computer plays, or null when the board is full.
 export function computerGomokuMove(
   board: GomokuBoard,
   player: Player,
   difficulty: Difficulty = 'chill',
+  win: number = DEFAULT_WIN_LENGTH,
+  random: () => number = Math.random,
 ): number | null {
-  const options = legalMoves(board, player)
+  const options = legalMoves(board)
   if (options.length === 0) return null
-  // A fresh game opens on e5 — the single most open cell, so the first move
-  // is never a random edge. Empty boards are decided before the scoring loop.
-  if (options.length === GO_COLS * GO_COLS) return 44
-  const me = stone(player)
-  const foe = stone(other(player))
+  const size = sizeOfGomoku(board)
+  // A fresh game opens in the middle.
+  if (options.length === board.length) return Math.floor((size - 1) / 2) * (size + 1)
 
-  // Both levels take an immediate win and block an immediate loss: the
-  // friendly level still has to notice a line of four, or it loses the moment
-  // a newcomer plays it. The two only differ in the quiet moves.
-  for (const cell of options) {
-    if (playsFive(board, cell, me)) return cell
-  }
-  for (const cell of options) {
-    if (playsFive(board, cell, foe)) return cell
-  }
+  const me = stoneOf(player)
+  const foe = stoneOf(other(player))
+  const winning = options.find((cell) => winsAt(board, size, win, cell, me))
+  if (winning !== undefined) return winning
+  const ranked = rankCells(board, size, win, me)
+  const block = ranked.find(({ cell }) => winsAt(board, size, win, cell, foe))
+  if (block) return block.cell
 
-  if (difficulty === 'savy') {
-    // Otherwise play the stone that scores best for us after the opponent's
-    // best reply: our activity grows, and the opponent's chances shrink.
-    let best = Number.NEGATIVE_INFINITY
-    let bestCells: number[] = []
-    for (const cell of options) {
-      const next = board.slice() as GomokuCell[]
-      next[cell] = me
-      const oppOptions = gomokuGameOver(next) ? [] : legalMoves(next, other(player))
-      let oppBest = Number.NEGATIVE_INFINITY
-      for (const oppCell of oppOptions) {
-        oppBest = Math.max(oppBest, activity(next, oppCell, foe))
-      }
-      const score = activity(next, cell, me) - oppBest
-      if (score > best) {
-        best = score
-        bestCells = [cell]
-      } else if (score === best) {
-        bestCells.push(cell)
-      }
-    }
-    return pickBetween(bestCells, options)
+  if (difficulty === 'chill') {
+    return pickRandom(ranked.filter(({ score }) => score >= ranked[0].score * CHILL_SLACK).map(({ cell }) => cell), random)
   }
 
-  // Chill: the busiest open stone — the most neighbours of any kind, with
-  // activity as a tie-breaker so it still grows lines, not just crowds.
+  const trial = board.slice()
   let best = Number.NEGATIVE_INFINITY
   let bestCells: number[] = []
-  for (const cell of options) {
-    const score = openness(board, cell) + 0.01 * activity(board, cell, me)
+  for (const { cell } of ranked.slice(0, SEARCH_WIDTH + 2)) {
+    trial[cell] = me
+    // The window sits just below `best`, so equal moves still tie exactly.
+    const score = -search(trial, size, win, foe, SEARCH_DEPTH - 1, Number.NEGATIVE_INFINITY, -(best - 1))
+    trial[cell] = 0
     if (score > best) {
       best = score
       bestCells = [cell]
-    } else if (score === best) {
-      bestCells.push(cell)
-    }
+    } else if (score === best) bestCells.push(cell)
   }
-  return pickBetween(bestCells, options)
+  return pickRandom(bestCells, random)
 }

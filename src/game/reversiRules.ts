@@ -1,7 +1,8 @@
 import { isRecord } from './localGame'
 
 // Reversi (Othello) rules, kept apart from the screen so they can be tested.
-// The board is 8 x 8, row-major: index = row * 8 + col, row 0 is the top.
+// The board is square, row-major: index = row * size + col, row 0 is the top.
+// Its length tells its size (6, 8 or 10).
 // A cell is 0 (empty) or a disc: 1 for player 0, 2 for player 1. Player 0
 // always moves first; the screen maps colors to players (the side that
 // started black is `started_by`), so the rules stay color-agnostic.
@@ -12,9 +13,13 @@ import { isRecord } from './localGame'
 // move next has no legal move but the mover does, the turn stays with the
 // mover (a pass). When neither side can move — board full or stalemate —
 // the game is over and the side with more discs wins; equal counts draw.
+// In the "fewest" game the side with fewer discs wins instead.
 
-export const REVERSI_CELLS = 64
-export const REVERSI_COLS = 8
+export const REVERSI_SIZES = [8, 6, 10] as const
+export type ReversiSize = (typeof REVERSI_SIZES)[number]
+export const REVERSI_RULES = ['most', 'fewest'] as const
+export type ReversiRules = (typeof REVERSI_RULES)[number]
+export const REVERSI_CHOICES = { size: REVERSI_SIZES, rules: REVERSI_RULES }
 
 export type Player = 0 | 1
 
@@ -50,31 +55,32 @@ const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
 
 // The classic opening: player 0 (black) on e4 and d5, player 1 (white) on
 // d4 and e5, so black's four opening moves are d3, c4, f5 and e6.
-export function startingBoard(): ReversiBoard {
-  const board: ReversiCell[] = Array(REVERSI_CELLS).fill(0)
-  board[3 * 8 + 4] = 1 // e4
-  board[4 * 8 + 3] = 1 // d5
-  board[3 * 8 + 3] = 2 // d4
-  board[4 * 8 + 4] = 2 // e5
+export function startingBoard(size: ReversiSize = 8): ReversiBoard {
+  const board: ReversiCell[] = Array(size * size).fill(0)
+  const mid = size / 2
+  board[(mid - 1) * size + mid] = 1 // e4
+  board[mid * size + mid - 1] = 1 // d5
+  board[(mid - 1) * size + mid - 1] = 2 // d4
+  board[mid * size + mid] = 2 // e5
   return board
 }
 
-export const emptyReversiState = (): ReversiState => ({ board: startingBoard(), turn: 0 })
+export const sizeOfReversi = (board: ReversiBoard): ReversiSize =>
+  REVERSI_SIZES.find((size) => size * size === board.length) ?? 8
 
-// Board coordinates the way players read them: column a-h, row 1-8.
-export function cellToCoord(cell: number): string {
-  const col = 'abcdefgh'[cell % REVERSI_COLS]
-  const row = Math.floor(cell / REVERSI_COLS) + 1
-  return `${col}${row}`
+// Board coordinates the way players read them: column a, b, c..., row 1, 2...
+export function cellToCoord(cell: number, size: number = 8): string {
+  return `${'abcdefghij'[cell % size]}${Math.floor(cell / size) + 1}`
 }
 
 // The discs a move at `cell` would flip, or [] when the cell is not a legal
 // move for `player` (occupied, or no line of opponent discs ending at one
 // of the mover's own).
 export function flipsForMove(board: ReversiBoard, player: Player, cell: number): number[] {
-  if (!Number.isInteger(cell) || cell < 0 || cell >= REVERSI_CELLS || board[cell] !== 0) return []
-  const row = Math.floor(cell / REVERSI_COLS)
-  const col = cell % REVERSI_COLS
+  if (board[cell] !== 0) return []
+  const size = sizeOfReversi(board)
+  const row = Math.floor(cell / size)
+  const col = cell % size
   const foe = (player === 0 ? 2 : 1) as ReversiCell
   const own = (player === 0 ? 1 : 2) as ReversiCell
   const flipped: number[] = []
@@ -82,12 +88,12 @@ export function flipsForMove(board: ReversiBoard, player: Player, cell: number):
     const line: number[] = []
     let r = row + dr
     let c = col + dc
-    while (r >= 0 && r < REVERSI_COLS && c >= 0 && c < REVERSI_COLS && board[r * REVERSI_COLS + c] === foe) {
-      line.push(r * REVERSI_COLS + c)
+    while (r >= 0 && r < size && c >= 0 && c < size && board[r * size + c] === foe) {
+      line.push(r * size + c)
       r += dr
       c += dc
     }
-    if (line.length > 0 && r >= 0 && r < REVERSI_COLS && c >= 0 && c < REVERSI_COLS && board[r * REVERSI_COLS + c] === own) {
+    if (line.length > 0 && r >= 0 && r < size && c >= 0 && c < size && board[r * size + c] === own) {
       flipped.push(...line)
     }
   }
@@ -97,7 +103,7 @@ export function flipsForMove(board: ReversiBoard, player: Player, cell: number):
 // Every legal cell for `player`, in board order.
 export function legalMoves(board: ReversiBoard, player: Player): number[] {
   const moves: number[] = []
-  for (let cell = 0; cell < REVERSI_CELLS; cell++) {
+  for (let cell = 0; cell < board.length; cell++) {
     if (flipsForMove(board, player, cell).length > 0) moves.push(cell)
   }
   return moves
@@ -120,11 +126,12 @@ export function reversiGameOver(board: ReversiBoard): boolean {
   return legalMoves(board, 0).length === 0 && legalMoves(board, 1).length === 0
 }
 
-// The side with more discs wins; an exact tie is a draw (null).
-export function reversiWinner(board: ReversiBoard): Player | null {
+// The side with more discs wins, or with fewer in the "fewest" game; an exact
+// tie is a draw (null).
+export function reversiWinner(board: ReversiBoard, rules: ReversiRules = 'most'): Player | null {
   const [one, two] = reversiScores(board)
   if (one === two) return null
-  return one > two ? 0 : 1
+  return (one > two) === (rules === 'most') ? 0 : 1
 }
 
 export interface ReversiMoveResult {
@@ -159,13 +166,13 @@ export function applyReversiMove(state: ReversiState, cell: number): ReversiMove
   return { board, turn: other(mover), passed: false, finished: false, flips: flips.length }
 }
 
-// Validates a board read from a shared row or a localStorage save: 64 cells,
-// each 0, 1 or 2. A malformed value means "no game" on the screen, never a
+// Validates a board read from a shared row or a localStorage save: a known
+// size, each cell 0, 1 or 2. A malformed value means "no game" on the screen, never a
 // crash — shared rows have outlived their columns before.
 export function isReversiBoard(value: unknown): value is ReversiBoard {
   return (
     Array.isArray(value) &&
-    value.length === REVERSI_CELLS &&
+    REVERSI_SIZES.some((size) => size * size === value.length) &&
     value.every((cell) => cell === 0 || cell === 1 || cell === 2)
   )
 }
@@ -177,7 +184,7 @@ export function isReversiLastMove(value: unknown): value is ReversiLastMove {
     Number.isInteger(value.cell) &&
     typeof value.cell === 'number' &&
     (value.cell as number) >= 0 &&
-    (value.cell as number) < REVERSI_CELLS &&
+    (value.cell as number) < 100 &&
     typeof value.flips === 'number' &&
     typeof value.passed === 'boolean'
   )

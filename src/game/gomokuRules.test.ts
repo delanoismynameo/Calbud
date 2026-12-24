@@ -3,12 +3,10 @@ import {
   applyGomokuMove,
   cellToCoord,
   emptyGomokuBoard,
-  gomokuGameOver,
   gomokuScores,
   isGomokuBoard,
   isGomokuLastMove,
   legalMoves,
-  makesFive,
   other,
   winningLine,
   type GomokuBoard,
@@ -47,39 +45,15 @@ describe('cellToCoord', () => {
 describe('legalMoves', () => {
   it('lists only empty cells', () => {
     const board = boardWith([1, 2, 3], [])
-    const moves = legalMoves(board, 0)
+    const moves = legalMoves(board)
     expect(moves).toContain(0)
     expect(moves).not.toContain(1)
     expect(moves).not.toContain(2)
     expect(moves).not.toContain(3)
   })
 
-  it('is empty on a full board (a legal game over)', () => {
-    const full = Array(100).fill(1)
-    expect(legalMoves(full, 0)).toEqual([])
-    expect(gomokuGameOver(full)).toBe(true)
-  })
-})
-
-describe('makesFive', () => {
-  it('is true for a horizontal line of five', () => {
-    const board = boardWith([0, 1, 2, 3], [])
-    expect(makesFive(board, 4, 1)).toBe(true)
-  })
-
-  it('is true for a diagonal line of five', () => {
-    const board = boardWith([0, 11, 22, 33], [])
-    expect(makesFive(board, 44, 1)).toBe(true)
-  })
-
-  it('is false for a line of four', () => {
-    const board = boardWith([0, 1, 2], [])
-    expect(makesFive(board, 3, 1)).toBe(false)
-  })
-
-  it('is false on an occupied cell', () => {
-    const board = boardWith([0, 1, 2, 3, 4], [])
-    expect(makesFive(board, 1, 1)).toBe(false)
+  it('is empty on a full board', () => {
+    expect(legalMoves(Array(100).fill(1))).toEqual([])
   })
 })
 
@@ -123,16 +97,25 @@ describe('applyGomokuMove', () => {
     expect(applyGomokuMove({ board: base, turn: 0 }, 5)).toBeNull()
   })
 
-  it('finishes when the board fills with no line of five', () => {
-    // Black has stones on cells 0 through 98 and cell 99 is empty; no white
-    // stones at all. Black plays 99 to fill the board. Nobody made a line of
-    // five, so the game ends on a full board and black wins by count.
-    const board = boardWith(Array.from({ length: 99 }, (_, i) => i), [])
-    const result = applyGomokuMove({ board, turn: 0 }, 99)
-    expect(result).not.toBeNull()
-    if (!result) return
-    expect(result.finished).toBe(true)
-    expect(result.winner).toBe(0)
+  it('is a draw when the board fills up without a line', () => {
+    // Pairs of columns that swap every row, so no line gets past two.
+    const board: GomokuBoard = Array.from({ length: 100 }, (_, cell) =>
+      (Math.floor((cell % 10) / 2) + Math.floor(cell / 10)) % 2 === 0 ? 1 : 2)
+    board[0] = 0
+    expect(applyGomokuMove({ board, turn: 0 }, 0)).toMatchObject({ finished: true, winner: null })
+  })
+
+  it('follows the chosen win length and board size', () => {
+    const four = boardWith([0, 1, 2], [])
+    expect(applyGomokuMove({ board: four, turn: 0 }, 3, 4)).toMatchObject({ finished: true, winner: 0 })
+    expect(applyGomokuMove({ board: four, turn: 0 }, 3, 5)).toMatchObject({ finished: false })
+    const five = boardWith([0, 1, 2, 3], [])
+    expect(applyGomokuMove({ board: five, turn: 0 }, 4, 6)).toMatchObject({ finished: false })
+    // On 13 x 13, the end of one row and the start of the next never join up.
+    const wide = emptyGomokuBoard(13)
+    for (const cell of [10, 11, 12, 13]) wide[cell] = 1
+    expect(applyGomokuMove({ board: wide, turn: 0 }, 14)).toMatchObject({ finished: false })
+    expect(cellToCoord(168, 13)).toBe('m13')
   })
 })
 
@@ -165,7 +148,7 @@ describe('isGomokuLastMove', () => {
     expect(isGomokuLastMove({ player: 0, cell: 5 })).toBe(true)
     expect(isGomokuLastMove(null)).toBe(false)
     expect(isGomokuLastMove({ player: 2, cell: 5 })).toBe(false)
-    expect(isGomokuLastMove({ player: 0, cell: 100 })).toBe(false)
+    expect(isGomokuLastMove({ player: 0, cell: 169 })).toBe(false)
     expect(isGomokuLastMove({ player: 0, cell: 'x' })).toBe(false)
   })
 })

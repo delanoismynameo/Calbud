@@ -1,14 +1,17 @@
 import { supabase } from '../lib/supabase'
-import type { ReversiLastMove, ReversiStatus, Player, ReversiBoard } from './reversiRules'
+import type { ReversiLastMove, ReversiStatus, Player, ReversiBoard, ReversiRules } from './reversiRules'
 
 // One shared Reversi row per household, exactly like pig_games: both players
-// read and update the same row. The board is the 64-cell array from
+// read and update the same row. The board is the cell array from
 // reversiRules; last_move records the freshest placement so the waiting
 // phone can ring the disc and say what just happened.
 export interface ReversiGame {
   household_id: string
   player_one: string
   board: ReversiBoard
+  // Which side wins, the one with the most or the fewest discs. Missing until
+  // the database has the column; that means the most.
+  rules?: ReversiRules
   // Which player (0 = player_one, 1 = the other) started this game; new
   // games alternate it, so nobody starts (plays black) twice in a row.
   started_by: Player

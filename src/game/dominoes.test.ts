@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { computerDominoesMove } from './dominoesComputer'
-import { layoutChain, TABLE_WIDTH } from './dominoesLayout'
+import { layoutChain, tableWidth } from './dominoesLayout'
 import {
   dealDominoes, drawDomino, fullDeck, isDominoesState, joinChain, legalEnds, mustDraw, other, pipSum, playDomino,
-  type DominoesResult, type DominoesState, type Player, type Tile,
+  type DominoesResult, type DominoesSet, type DominoesState, type Player, type Tile,
 } from './dominoesRules'
 
 // A repeatable random source.
@@ -111,10 +111,10 @@ describe('dominoes computer', () => {
 
 describe('dominoes table layout', () => {
   // The longest chains we can build, split over both ends in every way.
-  const longChain = (seed: number): Tile[] => {
+  const longChain = (seed: number, set: DominoesSet = 6): Tile[] => {
     const random = seeded(seed)
     let chain: Tile[] = []
-    let rest = fullDeck().sort(() => random() - 0.5)
+    let rest = fullDeck(set).sort(() => random() - 0.5)
     for (;;) {
       const tile = rest.find((t) => legalEnds(chain, t).length > 0)
       if (!tile) return chain
@@ -123,16 +123,17 @@ describe('dominoes table layout', () => {
     }
   }
 
-  it('keeps tiles on the table, apart, and with matching halves touching', () => {
+  it.each([[6, 60, 20], [9, 12, 35]] as const)('double-%i set: keeps tiles on the table, apart, and with matching halves touching', (set, seeds, expected) => {
     let longest = 0
-    for (let seed = 1; seed <= 60; seed++) {
-      const chain = longChain(seed)
+    const width = tableWidth(set)
+    for (let seed = 1; seed <= seeds; seed++) {
+      const chain = longChain(seed, set)
       longest = Math.max(longest, chain.length)
       for (let opener = 0; opener < chain.length; opener++) {
-        const tiles = layoutChain(chain, opener)
+        const tiles = layoutChain(chain, opener, width)
         expect(tiles).toHaveLength(chain.length)
         tiles.forEach((t, i) => {
-          expect(t.x >= 0 && t.x + t.w <= TABLE_WIDTH).toBe(true)
+          expect(t.x >= 0 && t.x + t.w <= width).toBe(true)
           for (const u of tiles.slice(i + 1)) {
             expect(t.x < u.x + u.w && u.x < t.x + t.w && t.y < u.y + u.h && u.y < t.y + t.h).toBe(false)
           }
@@ -149,7 +150,7 @@ describe('dominoes table layout', () => {
         })
       }
     }
-    expect(longest).toBeGreaterThan(20)
+    expect(longest).toBeGreaterThan(expected)
   })
 
   it('never moves tiles already on the table', () => {

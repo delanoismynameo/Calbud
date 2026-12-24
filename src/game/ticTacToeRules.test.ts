@@ -5,10 +5,13 @@ import {
   findTicTacToeWinLine,
   isTicTacToeBoard,
   isTicTacToeLastMove,
+  isTicTacToeMarks,
   legalMoves,
   startingBoard,
   ticTacToeScores,
+  vanishingCell,
   type TicTacToeBoard,
+  type TicTacToeState,
 } from './ticTacToeRules'
 
 const boardWith = (one: number[], two: number[]): TicTacToeBoard => {
@@ -77,7 +80,29 @@ describe('Tic Tac Toe rules', () => {
     expect(isTicTacToeBoard([0, 1, 2, 3, 4, 5, 6, 7, 8])).toBe(false)
     expect(isTicTacToeLastMove({ player: 0, cell: 8 })).toBe(true)
     expect(isTicTacToeLastMove({ player: 2, cell: 8 })).toBe(false)
-    expect(isTicTacToeLastMove({ player: 0, cell: 9 })).toBe(false)
+    expect(isTicTacToeLastMove({ player: 0, cell: 25 })).toBe(false)
     expect(isTicTacToeLastMove(null)).toBe(false)
+  })
+
+  it('needs four in a row on the bigger boards', () => {
+    const board = startingBoard(4)
+    for (const cell of [0, 1, 2]) board[cell] = 1
+    expect(findTicTacToeWinLine(board, 0)).toBeNull()
+    expect(applyTicTacToeMove({ board, turn: 0 }, 3)).toMatchObject({ finished: true, winner: 0 })
+    expect(cellToCoord(24, 5)).toBe('E5')
+  })
+
+  it('takes the oldest mark away in the vanishing game', () => {
+    // X on A1, B1, C2 (in that order), O on A2, B2, C3.
+    const state: TicTacToeState = { board: boardWith([0, 1, 5], [3, 4, 8]), turn: 0, rules: 'vanishing', marks: [0, 3, 1, 4, 5, 8] }
+    expect(vanishingCell(state, 0)).toBe(0)
+    expect(vanishingCell({ ...state, rules: 'classic' }, 0)).toBeNull()
+    // C1 would finish the top row, but A1 has just left it.
+    const result = applyTicTacToeMove(state, 2)
+    expect(result).toMatchObject({ finished: false, turn: 1, marks: [3, 1, 4, 5, 8, 2] })
+    expect(result?.board).toEqual(boardWith([1, 5, 2], [3, 4, 8]))
+    expect(isTicTacToeMarks(state.marks, state.board)).toBe(true)
+    expect(isTicTacToeMarks([0, 3, 1], state.board)).toBe(false)
+    expect(isTicTacToeMarks(undefined, state.board)).toBe(false)
   })
 })

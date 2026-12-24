@@ -18,9 +18,11 @@ import {
   type DominoesState,
   type DominoesStatus,
   type Player,
+  DOMINOES_CHOICES,
+  setOf,
 } from './dominoesRules'
 import { computerDominoesMove } from './dominoesComputer'
-import { layoutChain, TABLE_WIDTH } from './dominoesLayout'
+import { layoutChain, tableWidth } from './dominoesLayout'
 import { saveDominoesGame, type DominoesGame } from './dominoesApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
@@ -36,6 +38,8 @@ import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { DominoFace } from './DominoFace'
 import { GameChip } from './GameChip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, useGameOptions, type OptionsOf } from './gameOptions'
 import { ScoreStrip } from './ScoreStrip'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
@@ -44,6 +48,7 @@ import GameResult from './GameResult'
 // sharing one row in Supabase with the same turn cues as the other games.
 
 const MODE_KEY = 'calbud-dominoes-mode'
+const OPTIONS_KEY = 'calbud-dominoes-options'
 // v2: saves from before the draw pile existed can't be continued.
 const localKey = (householdId: string) => `calbud-dominoes-local-v2-${householdId}`
 // How long the computer waits before each tile it draws or plays.
@@ -100,6 +105,8 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   const [mode, switchMode] = useGameMode(MODE_KEY)
   const [difficulty, switchDifficulty] = useDifficulty()
+  // The set and mode new games start with on this device.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, DOMINOES_CHOICES)
   const partnerOnline = usePartnerOnline()
   const [local, setLocal] = useState<LocalDominoes | null>(() => loadLocalGame(localKey(householdId), isLocalDominoes))
   const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
@@ -117,7 +124,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
   // one instead of crashing.
   const sharedView: DominoesView | null = game && isDominoesState(game)
     ? {
-        state: { hands: game.hands, pile: game.pile, chain: game.chain, opener: game.opener, turn: game.turn },
+        state: { hands: game.hands, pile: game.pile, chain: game.chain, opener: game.opener, turn: game.turn, rules: game.rules },
         status: game.status,
         winner: game.winner,
         wins: [game.wins_one, game.wins_two],
@@ -129,6 +136,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
   const myTurn = !!view && playing && view.state.turn === myPlayer && !busy
   const myHand = view ? view.state.hands[myPlayer] : []
   const rivalHand = view ? view.state.hands[rival] : []
+  const set = view ? setOf(view.state) : 6
   const needsDraw = myTurn && mustDraw(view.state)
 
   const statusText = !view
@@ -242,7 +250,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
   useEffect(() => {
     if (!vsComputer || !local || local.status !== 'playing' || local.state.turn !== 1) return
     const id = window.setTimeout(() => {
-      const move = computerDominoesMove(local.state.hands[1], local.state.chain, difficulty)
+      const move = computerDominoesMove(local.state.hands[1], local.state.chain, difficulty, Math.random, setOf(local.state))
       const result = move ? playDomino(local.state, move.tileIndex, move.end) : drawDomino(local.state)
       if (result) void land(local, result, move ? { tile: local.state.hands[1][move.tileIndex], end: move.end } : { tile: null, end: null })
     }, COMPUTER_PAUSE_MS)
@@ -262,20 +270,38 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
     })
   }
 
+  // You haven't played yet, so the set and mode can still change. (The
+  // computer may have opened; that doesn't lock anything.)
+  const untouched = !!view && playing && (vsComputer ? !(local?.history ?? []).some((entry) => entry.turn === 0) : view.lastMove === null)
+  // Partner games show the options they are being played with.
+  const shownOptions: OptionsOf<typeof DOMINOES_CHOICES> = !vsComputer && view ? { set, rules: view.state.rules ?? 'draw' } : options
+  const pickOptions = (next: OptionsOf<typeof DOMINOES_CHOICES>) => {
+    setOptions(next)
+    if (!untouched) return
+    setPicked(null)
+    if (vsComputer) {
+      if (local) storeLocal({ ...local, state: dealDominoes(local.startedBy, Math.random, next), lastMove: null, history: [] })
+    } else if (game) {
+      void persist({ ...game, ...dealDominoes(game.started_by, Math.random, next), updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const lockOptions = busy || (!vsComputer && !!view && !untouched)
+
   // The first game, or the next one with the other side starting.
   const newGame = async () => {
     if (busy || actingRef.current) return
     setPicked(null)
     if (vsComputer) {
       const startedBy = local ? other(local.startedBy) : 0
-      storeLocal({ state: dealDominoes(startedBy), status: 'playing', winner: null, wins: local?.wins ?? [0, 0], lastMove: null, startedBy, history: [] })
+      storeLocal({ state: dealDominoes(startedBy, Math.random, options), status: 'playing', winner: null, wins: local?.wins ?? [0, 0], lastMove: null, startedBy, history: [] })
       return
     }
     const startedBy = game ? other(game.started_by) : 0
     const saved = await persist({
       household_id: householdId,
       player_one: game?.player_one ?? me.id,
-      ...dealDominoes(startedBy),
+      // The next shared game keeps the set and mode of the last one.
+      ...dealDominoes(startedBy, Math.random, view ? shownOptions : options),
       started_by: startedBy,
       status: 'playing',
       winner: null,
@@ -324,6 +350,29 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
     setShowOptions(false)
   }
 
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Tiles"
+        value={shownOptions.set}
+        options={[{ value: 6, label: 'Double six' }, { value: 9, label: 'Double nine' }]}
+        onPick={(pick) => { pickOptions({ ...shownOptions, set: pick }) }}
+        disabled={lockOptions}
+      />
+      <OptionButtons
+        label="Mode"
+        value={shownOptions.rules}
+        options={[{ value: 'draw', label: 'Draw' }, { value: 'block', label: 'Block' }]}
+        onPick={(rules) => { pickOptions({ ...shownOptions, rules }) }}
+        disabled={lockOptions}
+        hint={[
+          shownOptions.rules === 'block' ? 'No drawing: if nothing fits, your turn is skipped.' : 'If nothing fits, draw from the pile until something does.',
+          optionsHint(vsComputer, !!view, untouched),
+        ].filter(Boolean).join(' ')}
+      />
+    </>
+  )
+
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
   )
@@ -339,13 +388,14 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
 
   const renderTable = ({ state, lastMove }: DominoesView) => {
     const { chain, opener } = state
-    const placed = layoutChain(chain, opener)
+    const width = tableWidth(set)
+    const placed = layoutChain(chain, opener, width)
     const pickedTile = picked !== null ? myHand[picked] : undefined
     // Where the picked tile would land on each end.
     const spots = !pickedTile || chain.length === 0 ? [] : legalEnds(chain, pickedTile).flatMap((end) => {
       const next = joinChain(chain, pickedTile, end)
       if (!next) return []
-      const spot = layoutChain(next, end === 'left' ? opener + 1 : opener)[end === 'left' ? 0 : next.length - 1]
+      const spot = layoutChain(next, end === 'left' ? opener + 1 : opener, width)[end === 'left' ? 0 : next.length - 1]
       return [{ end, spot }]
     })
     // The table grows up and down with the chain, never below five rows.
@@ -353,9 +403,9 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
     const top = Math.min(-2.5, ...all.map((tile) => tile.y - 0.3))
     const height = Math.max(2.5, ...all.map((tile) => tile.y + tile.h + 0.3)) - top
     const place = (tile: { x: number; y: number; w: number; h: number }) => ({
-      left: `${(tile.x / TABLE_WIDTH) * 100}%`,
+      left: `${(tile.x / width) * 100}%`,
       top: `${((tile.y - top) / height) * 100}%`,
-      width: `${(tile.w / TABLE_WIDTH) * 100}%`,
+      width: `${(tile.w / width) * 100}%`,
       height: `${(tile.h / height) * 100}%`,
     })
     const lastIndex = lastMove?.tile ? (lastMove.end === 'left' ? 0 : chain.length - 1) : -1
@@ -364,7 +414,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
         role="group"
         aria-label={chain.length === 0 ? 'Empty table' : `Table: ${tiles(chain.length)}, open ends ${chain[0][0]} and ${chain[chain.length - 1][1]}`}
         className="relative"
-        style={{ aspectRatio: `${TABLE_WIDTH} / ${height}` }}>
+        style={{ aspectRatio: `${width} / ${height}` }}>
         {placed.map((tile, i) => (
           // Keyed from the opening tile, so a tile keeps its key when the
           // left end grows.
@@ -440,6 +490,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
               />
             </div>
           )}
+          {view && optionPickers}
           {playing && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -452,11 +503,12 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
       {!view ? (
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
-            Match a tile to either end of the line. If nothing fits, draw from the pile until something does. First to play every tile wins.
+            Match a tile to either end of the line. First to play every tile wins.
             {vsComputer
               ? ' Wins here stay on this device and never count toward the household tallies.'
               : ` Every move syncs to ${partner.display_name}'s phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             disabled={busy}
@@ -504,7 +556,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
                 { name: me.display_name, score: myHand.length },
                 { name: rivalName, score: rivalHand.length },
               ]}
-              middle={`Pile ${view.state.pile.length}`}
+              middle={view.state.rules === 'block' ? 'No drawing' : `Pile ${view.state.pile.length}`}
               line={actionLine}
             />
             <div role="group" aria-label="Your tiles" className="flex flex-wrap justify-center gap-1.5 py-1">
@@ -517,7 +569,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
                     disabled={!fits}
                     onClick={() => { tapTile(index) }}
                     aria-label={`${tile[0]}-${tile[1]}${fits ? ', play this tile' : ''}`}
-                    className={`flex w-10 h-20 ${fits ? '' : 'opacity-55'} ${picked === index ? '-translate-y-1' : ''}`}>
+                    className={`flex ${myHand.length > 10 ? 'w-8 h-16' : 'w-10 h-20'} ${fits ? '' : 'opacity-55'} ${picked === index ? '-translate-y-1' : ''}`}>
                     <DominoFace a={tile[0]} b={tile[1]} vertical marked={picked === index} className="flex-1 min-w-0" />
                   </button>
                 )

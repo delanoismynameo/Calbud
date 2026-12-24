@@ -1,4 +1,4 @@
-import { joinChain, legalEnds, type DominoesEnd, type Tile } from './dominoesRules'
+import { joinChain, legalEnds, type DominoesEnd, type DominoesSet, type Tile } from './dominoesRules'
 import type { Difficulty } from './difficulty'
 
 // The computer opponent for Dominoes. It only gets its own hand and the
@@ -16,6 +16,7 @@ export function computerDominoesMove(
   chain: Tile[],
   difficulty: Difficulty = 'chill',
   random: () => number = Math.random,
+  set: DominoesSet = 6,
 ): DominoesMove | null {
   const moves = hand.flatMap((tile, tileIndex) => legalEnds(chain, tile).map((end): DominoesMove => ({ tileIndex, end })))
   if (moves.length === 0) return null
@@ -28,8 +29,9 @@ export function computerDominoesMove(
     const ends = [next[0][0], next[next.length - 1][1]]
     const fits = (tile: Tile) => ends.includes(tile[0]) || ends.includes(tile[1])
     const mine = hand.filter((tile, i) => i !== tileIndex && fits(tile)).length
-    // Seven tiles carry each number, and one tile carries both ends.
-    const onEnds = ends[0] === ends[1] ? 7 : 13
+    // Each number is on one tile more than the set's highest number, and one
+    // tile carries both ends.
+    const onEnds = ends[0] === ends[1] ? set + 1 : 2 * set + 1
     const unseen = onEnds - mine - next.filter(fits).length
     return (a + b) / 3 + (a === b ? 2 : 0) + mine * 2 - unseen
   }

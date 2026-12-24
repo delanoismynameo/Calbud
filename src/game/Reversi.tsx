@@ -9,12 +9,15 @@ import {
   legalMoves,
   other,
   reversiScores,
+  REVERSI_CHOICES,
   reversiWinner,
+  sizeOfReversi,
   startingBoard,
   type Player,
   type ReversiBoard,
   type ReversiLastMove,
   type ReversiMoveResult,
+  type ReversiRules,
   type ReversiStatus,
 } from './reversiRules'
 import { computerReversiMove } from './reversiComputer'
@@ -32,6 +35,9 @@ import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, useGameOptions, type OptionsOf } from './gameOptions'
+import { SquareBoard } from './SquareBoard'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
@@ -44,6 +50,7 @@ import GameResult from './GameResult'
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-reversi-mode'
+const OPTIONS_KEY = 'calbud-reversi-options'
 const localKey = (householdId: string) => `calbud-reversi-local-${householdId}`
 
 // The two disc colors: the side that started the game (started_by) plays
@@ -69,6 +76,8 @@ interface LocalReversi {
   winner: Player | null
   startedBy: Player
   lastMove: ReversiLastMove | null
+  // Missing in saves from before the "fewest" game.
+  rules?: ReversiRules
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
   // Pre-action snapshots for undo. Older saves predate it; missing is empty.
@@ -83,6 +92,7 @@ interface ReversiView {
   status: ReversiStatus
   winner: Player | null
   startedBy: Player
+  rules: ReversiRules
   wins_one: number
   wins_two: number
   // The last placement, or null on a fresh game or a reset.
@@ -98,6 +108,7 @@ const isLocalReversi = (value: unknown): value is LocalReversi =>
   (value.startedBy === 0 || value.startedBy === 1) &&
   // Older saved games predate lastMove; anything missing counts as "no mark".
   (value.lastMove === undefined || value.lastMove === null || isReversiLastMove(value.lastMove)) &&
+  (value.rules === undefined || value.rules === 'most' || value.rules === 'fewest') &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
   value.wins.every((n) => typeof n === 'number') &&
@@ -105,6 +116,11 @@ const isLocalReversi = (value: unknown): value is LocalReversi =>
   // no undo until the next action starts recording.
   (value.history === undefined ||
     (Array.isArray(value.history) && value.history.every(isRecord)))
+
+// The rules column is newer than the table: leave it out of plain games on a
+// row that doesn't have it yet, so they save either way.
+const rulesColumn = (rules: ReversiRules, game: ReversiGame | null): Pick<ReversiGame, 'rules'> =>
+  rules === 'most' && game?.rules === undefined ? {} : { rules }
 
 interface Props {
   householdId: string
@@ -126,6 +142,8 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   const [mode, switchMode] = useGameMode(MODE_KEY)
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
+  // The board and mode new games start with on this device.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, REVERSI_CHOICES)
   // Whether the partner's phone is on the household presence channel.
   const partnerOnline = usePartnerOnline()
   // The computer game lives on this device only, in localStorage.
@@ -152,6 +170,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
         // The row may predate the column (or lack it): degrade to player 0
         // starting black.
         startedBy: game.started_by === 0 || game.started_by === 1 ? game.started_by : 0,
+        rules: game.rules === 'fewest' ? 'fewest' : 'most',
         wins_one: game.wins_one,
         wins_two: game.wins_two,
         // The row may predate the column (or lack it): degrade to "no mark".
@@ -165,6 +184,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
         status: local.status,
         winner: local.winner,
         startedBy: local.startedBy,
+        rules: local.rules ?? 'most',
         wins_one: local.wins[0],
         wins_two: local.wins[1],
         lastMove: local.lastMove ?? null,
@@ -179,6 +199,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   )
 
   const scores = view ? reversiScores(view.board) : null
+  const size = view ? sizeOfReversi(view.board) : 8
 
   const statusText = !view
     ? null
@@ -198,14 +219,14 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   // opponent's move read the same. A fresh game shows the goal instead.
   const actionLine = (() => {
     const move = view?.lastMove ?? null
-    if (!move) return 'Trap discs between two of yours to flip them'
+    if (!move) return view?.rules === 'fewest' ? 'Fewest discs at the end wins' : 'Trap discs between two of yours to flip them'
     if (move.passed) {
       return move.player === myPlayer
         ? `${rivalName} has no move — you go again`
         : `You have no move — ${rivalName} goes again`
     }
     const who = move.player === myPlayer ? 'You' : rivalName
-    return `${who} played ${cellToCoord(move.cell).toUpperCase()}, flipped ${move.flips}`
+    return `${who} played ${cellToCoord(move.cell, size).toUpperCase()}, flipped ${move.flips}`
   })()
 
   // The shared end-of-game screen: shows whenever the game is over, with
@@ -223,7 +244,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   const setLocalOutcome = (result: ReversiMoveResult, mover: Player, cell: number) => {
     setLocal((prev) => {
       if (!prev) return prev
-      const winner = result.finished ? reversiWinner(result.board) : null
+      const winner = result.finished ? reversiWinner(result.board, prev.rules) : null
       const nextLocal: LocalReversi = {
         ...prev,
         board: result.board,
@@ -254,7 +275,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   // only when the turn really changed hands and the save landed.
   const landShared = async (result: ReversiMoveResult, mover: Player, cell: number) => {
     if (!game) return
-    const winner = result.finished ? reversiWinner(result.board) : null
+    const winner = result.finished ? reversiWinner(result.board, game.rules) : null
     const nextRow: ReversiGame = {
       ...game,
       board: result.board,
@@ -308,7 +329,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
     actingRef.current = true
     setBusy(true)
     try {
-      const cell = computerReversiMove(local.board, 1, difficulty)
+      const cell = computerReversiMove(local.board, 1, difficulty, local.rules)
       if (cell === null) return
       const result = applyReversiMove({ board: local.board, turn: 1 }, cell)
       if (!result) return
@@ -347,7 +368,8 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
 
   const startLocalGame = () => {
     const next: LocalReversi = {
-      board: startingBoard(),
+      board: startingBoard(options.size),
+      rules: options.rules,
       turn: 0,
       status: 'playing',
       winner: null,
@@ -419,7 +441,8 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
       if (!local) return
       const nextStarter = other(local.startedBy)
       const next: LocalReversi = {
-        board: startingBoard(),
+        board: startingBoard(options.size),
+        rules: options.rules,
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -436,7 +459,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
     const nextStarter = other(game.started_by)
     const next: ReversiGame = {
       ...game,
-      board: startingBoard(),
+      board: startingBoard(size),
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -454,7 +477,8 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
     const next: ReversiGame = {
       household_id: householdId,
       player_one: me.id,
-      board: startingBoard(),
+      board: startingBoard(options.size),
+      ...rulesColumn(options.rules, null),
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -466,6 +490,46 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
     }
     await persist(next, 'Could not start the game. Try again.')
   }
+
+  // Nobody has made a choice on this board yet, so its options can change.
+  // (The computer may have opened; that doesn't lock anything.)
+  const untouched = view?.status === 'playing' && (mode === 'computer'
+    ? !(local?.history ?? []).some((snapshot) => snapshot.turn === 0)
+    : view.lastMove === null)
+  // Partner games show the options they are being played with.
+  const shownOptions = mode === 'partner' && view ? { size, rules: view.rules } : options
+  const pickOptions = (next: OptionsOf<typeof REVERSI_CHOICES>) => {
+    setOptions(next)
+    if (!untouched) return
+    if (mode === 'computer') {
+      if (!local) return
+      const restarted: LocalReversi = { ...local, board: startingBoard(next.size), rules: next.rules, turn: local.startedBy, lastMove: null, history: [] }
+      setLocal(restarted)
+      saveLocalGame(localKey(householdId), restarted)
+    } else if (game) {
+      void persist({ ...game, board: startingBoard(next.size), ...rulesColumn(next.rules, game), updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const lockOptions = busy || (mode === 'partner' && !!view && !untouched)
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Board"
+        value={shownOptions.size}
+        options={[{ value: 6, label: '6 × 6' }, { value: 8, label: '8 × 8' }, { value: 10, label: '10 × 10' }]}
+        onPick={(size) => { pickOptions({ ...shownOptions, size }) }}
+        disabled={lockOptions}
+      />
+      <OptionButtons
+        label="Mode"
+        value={shownOptions.rules}
+        options={[{ value: 'most', label: 'Most discs' }, { value: 'fewest', label: 'Fewest discs' }]}
+        onPick={(rules) => { pickOptions({ ...shownOptions, rules }) }}
+        disabled={lockOptions}
+        hint={[shownOptions.rules === 'fewest' ? 'Fewest discs wins, so try not to flip.' : 'Most discs wins when nobody can move.', optionsHint(mode === 'computer', !!view, untouched)].filter(Boolean).join(' ')}
+      />
+    </>
+  )
 
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
@@ -522,11 +586,14 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
               ))}
             </div>
             <p className="text-xs text-muted">
-              {difficulty === 'chill'
+              {shownOptions.rules === 'fewest'
+                ? difficulty === 'chill' ? 'Plays the move that flips the fewest discs.' : 'Flips little and leaves the corners to you.'
+                : difficulty === 'chill'
                 ? 'Plays the move that flips the most discs.'
                 : 'Grabs corners and steers away from the squares that feed them.'}
             </p>
           </div>
+          {view && optionPickers}
           {local && local.status === 'playing' && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -540,9 +607,10 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
             {mode === 'computer'
-              ? 'A quick game of Reversi against the computer. Trap discs between two of yours to flip them — most discs wins when nobody can move. Wins here stay on this device and never count toward the household tallies.'
-              : `Play Reversi with ${partner.display_name}. Trap discs between two of yours to flip them — most discs wins when nobody can move. Every move syncs to their phone right away.`}
+              ? 'A quick game of Reversi against the computer. Trap discs between two of yours to flip them. Wins here stay on this device and never count toward the household tallies.'
+              : `Play Reversi with ${partner.display_name}. Trap discs between two of yours to flip them. Every move syncs to their phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             onClick={() => { if (mode === 'computer') { startLocalGame() } else { void startGame() } }}
@@ -550,7 +618,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
             {mode === 'computer' ? 'Play vs computer' : 'Start game'}
           </button>
           <p className="text-xs text-muted">
-            Most discs wins. A player with no legal move passes.
+            A player with no legal move passes.
           </p>
         </div>
       ) : (
@@ -574,7 +642,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
                       <span aria-live="polite" className="sr-only">{statusText}</span>
                     </>
                   )}
-                  <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  <div className={`min-w-0 bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
                       {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
@@ -594,14 +662,14 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
               inset (white small text fails contrast on the light oak), and
               the line saying what just happened. */}
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
-            <div className="grid grid-cols-8 gap-1">
+            <SquareBoard size={size} gap={size === 10 ? 3 : 4}>
               {view.board.map((cellValue, cell) => {
                 const isLegal = myTurn && legalCells.has(cell)
                 const isLast = view.lastMove !== null && view.lastMove.cell === cell
                 const discPlayer: Player | null = cellValue === 1 ? 0 : cellValue === 2 ? 1 : null
                 const label = discPlayer === null
-                  ? `${cellToCoord(cell).toUpperCase()}, ${isLegal ? 'legal move' : 'empty'}`
-                  : `${cellToCoord(cell).toUpperCase()}, ${discPlayer === myPlayer ? 'your disc' : 'their disc'}`
+                  ? `${cellToCoord(cell, size).toUpperCase()}, ${isLegal ? 'legal move' : 'empty'}`
+                  : `${cellToCoord(cell, size).toUpperCase()}, ${discPlayer === myPlayer ? 'your disc' : 'their disc'}`
                 return (
                   <button
                     key={cell}
@@ -609,17 +677,17 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
                     disabled={!isLegal}
                     onClick={() => { void play(cell) }}
                     aria-label={label}
-                    className={`aspect-square rounded-md bg-c4-hole flex items-center justify-center p-[10%] ${isLegal ? 'reversi-ready' : ''}`}>
+                    className={`relative min-w-0 min-h-0 rounded-md bg-c4-hole ${isLegal ? 'reversi-ready' : ''}`}>
                     {discPlayer !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${isLast ? 'reversi-last c4-drop' : ''}`}
+                        className={`absolute inset-[10%] rounded-full c4-disc ${isLast ? 'reversi-last c4-drop' : ''}`}
                         style={{ backgroundColor: discColor(discPlayer, view.startedBy) }}
                       />
                     )}
                   </button>
                 )
               })}
-            </div>
+            </SquareBoard>
             <div className="bg-mancala-hole rounded-2xl px-3 py-2 space-y-1">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-sm font-bold text-white truncate min-w-0">
@@ -656,6 +724,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              {optionPickers}
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-ink">Turn alerts</p>
                 <AlertsSection

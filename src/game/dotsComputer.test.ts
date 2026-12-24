@@ -4,7 +4,6 @@ import {
   emptyDotsState,
   horizontalLine,
   verticalLine,
-  DOTS_LINES,
   type DotsState,
 } from './dotsRules'
 
@@ -79,7 +78,7 @@ describe('computerDotsLine', () => {
     expect(chill).not.toBeNull()
     if (chill !== null) {
       expect(chill).toBeGreaterThanOrEqual(30)
-      expect(chill).toBeLessThan(DOTS_LINES)
+      expect(chill).toBeLessThan(60)
     }
   })
 

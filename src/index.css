@@ -259,22 +259,30 @@ body {
   box-shadow: 0 0 0 1.5px rgba(61, 44, 44, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* Dots & Boxes: a line's tap area. It runs from dot to dot and 22px to each
-   side, with the corners cut at 45 degrees so lines that meet at a dot never
-   overlap. The very middle of a square belongs to no line, so a tap there
-   can't draw the wrong one. */
+/* Dots & Boxes: a line's tap area. It runs from dot to dot and reaches 22px
+   to each side, or to the middle of the squares where those are smaller. The
+   corners are cut at 45 degrees so lines that meet at a dot never overlap.
+   The very middle of a big square belongs to no line, so a tap there can't
+   draw the wrong one. cqw is the board's own width. */
+.dots-board {
+  container-type: inline-size;
+}
+.dots-tap-h,
+.dots-tap-v {
+  --reach: min(22px, calc((100cqw - var(--track)) / var(--squares) / 2));
+}
 .dots-tap-h::after,
 .dots-tap-v::after {
   content: '';
   position: absolute;
 }
 .dots-tap-h::after {
-  inset: -14px -8px;
-  clip-path: polygon(0 50%, 22px 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 22px 100%);
+  inset: calc(var(--track) / 2 - var(--reach)) calc(var(--track) / -2);
+  clip-path: polygon(0 50%, var(--reach) 0, calc(100% - var(--reach)) 0, 100% 50%, calc(100% - var(--reach)) 100%, var(--reach) 100%);
 }
 .dots-tap-v::after {
-  inset: -8px -14px;
-  clip-path: polygon(50% 0, 100% 22px, 100% calc(100% - 22px), 50% 100%, 0 calc(100% - 22px), 0 22px);
+  inset: calc(var(--track) / -2) calc(var(--track) / 2 - var(--reach));
+  clip-path: polygon(50% 0, 100% var(--reach), 100% calc(100% - var(--reach)), 50% 100%, 0 calc(100% - var(--reach)), 0 var(--reach));
 }
 
 /* Tic Tac Toe: a mark settles into its cell without leaving the board. */

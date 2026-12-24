@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { Player, TicTacToeBoard, TicTacToeLastMove, TicTacToeStatus } from './ticTacToeRules'
+import type { Player, TicTacToeBoard, TicTacToeLastMove, TicTacToeStatus, TicTacToeRules } from './ticTacToeRules'
 
 // One shared Tic Tac Toe row per household. Both members read and update the
 // same row; realtime keeps their boards in step.
@@ -7,6 +7,9 @@ export interface TicTacToeGame {
   household_id: string
   player_one: string
   board: TicTacToeBoard
+  rules: TicTacToeRules
+  // The marked cells, oldest first, for the vanishing game.
+  marks: number[]
   // The side that made the first move; rematches alternate it.
   started_by: Player
   turn: Player

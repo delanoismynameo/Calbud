@@ -173,7 +173,7 @@ describe('isReversiLastMove', () => {
     expect(isReversiLastMove({ player: 0, cell: 19, flips: 1, passed: false })).toBe(true)
     expect(isReversiLastMove(null)).toBe(false)
     expect(isReversiLastMove({ player: 2, cell: 19, flips: 1, passed: false })).toBe(false)
-    expect(isReversiLastMove({ player: 0, cell: 64, flips: 1, passed: false })).toBe(false)
+    expect(isReversiLastMove({ player: 0, cell: 100, flips: 1, passed: false })).toBe(false)
     expect(isReversiLastMove({ player: 0, cell: 19, flips: 'x', passed: false })).toBe(false)
   })
 })

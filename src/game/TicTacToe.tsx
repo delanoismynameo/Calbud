@@ -7,14 +7,20 @@ import {
   findTicTacToeWinLine,
   isTicTacToeBoard,
   isTicTacToeLastMove,
+  isTicTacToeMarks,
   legalMoves,
   other,
+  sizeOfTicTacToe,
   startingBoard,
+  TIC_TAC_TOE_CHOICES,
   ticTacToeScores,
+  vanishingCell,
+  winLengthOf,
   type Player,
   type TicTacToeBoard,
   type TicTacToeLastMove,
   type TicTacToeMoveResult,
+  type TicTacToeRules,
   type TicTacToeStatus,
 } from './ticTacToeRules'
 import { computerTicTacToeMove } from './ticTacToeComputer'
@@ -33,14 +39,19 @@ import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
 import { ScoreStrip } from './ScoreStrip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, useGameOptions, type OptionsOf } from './gameOptions'
+import { SquareBoard } from './SquareBoard'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
 const MODE_KEY = 'calbud-tic-tac-toe-mode'
+const OPTIONS_KEY = 'calbud-tic-tac-toe-options'
 const localKey = (householdId: string) => `calbud-tic-tac-toe-local-${householdId}`
 
 interface LocalTicTacToeSnapshot {
   board: TicTacToeBoard
+  marks?: number[]
   turn: Player
   status: TicTacToeStatus
   winner: Player | null
@@ -49,6 +60,10 @@ interface LocalTicTacToeSnapshot {
 
 interface LocalTicTacToe {
   board: TicTacToeBoard
+  // Missing in older saves, which are classic games.
+  rules?: TicTacToeRules
+  // The marked cells, oldest first.
+  marks?: number[]
   turn: Player
   status: TicTacToeStatus
   winner: Player | null
@@ -60,6 +75,8 @@ interface LocalTicTacToe {
 
 interface TicTacToeView {
   board: TicTacToeBoard
+  rules: TicTacToeRules
+  marks: number[]
   turn: Player
   status: TicTacToeStatus
   winner: Player | null
@@ -71,6 +88,7 @@ interface TicTacToeView {
 const isLocalTicTacToe = (value: unknown): value is LocalTicTacToe =>
   isRecord(value) &&
   isTicTacToeBoard(value.board) &&
+  (value.rules === undefined || value.rules === 'classic' || (value.rules === 'vanishing' && isTicTacToeMarks(value.marks, value.board))) &&
   (value.turn === 0 || value.turn === 1) &&
   (value.status === 'playing' || value.status === 'finished') &&
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
@@ -95,6 +113,8 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   const [mode, switchMode] = useGameMode(MODE_KEY)
   const [difficulty, switchDifficulty] = useDifficulty()
+  // The board and mode new games start with on this device.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, TIC_TAC_TOE_CHOICES)
   const partnerOnline = usePartnerOnline()
   const [local, setLocal] = useState<LocalTicTacToe | null>(() => loadLocalGame(localKey(householdId), isLocalTicTacToe))
   const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
@@ -106,6 +126,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
   const sharedView: TicTacToeView | null = game !== null && isTicTacToeBoard(game.board) && (game.turn === 0 || game.turn === 1)
     ? {
         board: game.board,
+        // A row whose marks don't add up plays on as a classic game.
+        rules: game.rules === 'vanishing' && isTicTacToeMarks(game.marks, game.board) ? 'vanishing' : 'classic',
+        marks: isTicTacToeMarks(game.marks, game.board) ? game.marks : [],
         turn: game.turn,
         status: game.status,
         winner: game.winner,
@@ -117,6 +140,8 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
   const localView: TicTacToeView | null = local !== null && isTicTacToeBoard(local.board)
     ? {
         board: local.board,
+        rules: local.rules ?? 'classic',
+        marks: local.marks ?? [],
         turn: local.turn,
         status: local.status,
         winner: local.winner,
@@ -129,6 +154,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy && !actingRef.current
   const legalCells = view && myTurn ? new Set(legalMoves(view.board)) : new Set<number>()
   const scores = view ? ticTacToeScores(view.board) : null
+  const size = view ? sizeOfTicTacToe(view.board) : 3
+  // The mark that goes when the side to move places its next one.
+  const leaving = view?.status === 'playing' ? vanishingCell(view, view.turn) : null
   const winLine = view && view.status === 'finished' && view.winner !== null
     ? findTicTacToeWinLine(view.board, view.winner)
     : null
@@ -149,12 +177,12 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
 
   const actionLine = (() => {
     const move = view?.lastMove ?? null
-    if (!move) return 'Three in a row wins'
+    if (!move) return `First to ${winLengthOf(size)} in a row wins`
     const who = move.player === myPlayer ? 'You' : rivalName
     if (view?.status === 'finished') {
-      return view.winner === null ? `${who} played ${cellToCoord(move.cell)} — it's a draw` : `${who} played ${cellToCoord(move.cell)} and won`
+      return view.winner === null ? `${who} played ${cellToCoord(move.cell, size)} — it's a draw` : `${who} played ${cellToCoord(move.cell, size)} and won`
     }
-    return `${who} played ${cellToCoord(move.cell)}`
+    return `${who} played ${cellToCoord(move.cell, size)}`
   })()
 
   const outcome = view ? gameOutcome(view.status === 'finished', view.winner, myPlayer) : null
@@ -168,6 +196,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
       const nextLocal: LocalTicTacToe = {
         ...prev,
         board: result.board,
+        marks: result.marks,
         turn: result.turn,
         status: result.finished ? 'finished' : 'playing',
         winner: result.finished ? result.winner : null,
@@ -178,6 +207,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
         ],
         history: pushUndo(prev.history ?? [], {
           board: prev.board,
+          marks: prev.marks,
           turn: prev.turn,
           status: prev.status,
           winner: prev.winner,
@@ -194,6 +224,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     const nextRow: TicTacToeGame = {
       ...game,
       board: result.board,
+      marks: result.marks,
       turn: result.turn,
       status: result.finished ? 'finished' : 'playing',
       winner: result.finished ? result.winner : null,
@@ -213,7 +244,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     unlockAudio()
     actingRef.current = true
     try {
-      const result = applyTicTacToeMove({ board: view.board, turn: view.turn }, cell)
+      const result = applyTicTacToeMove(view, cell)
       if (!result) return
       if (isC4SoundEnabled()) playDropThud()
       if (mode === 'computer') setLocalOutcome(result, myPlayer, cell)
@@ -238,9 +269,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     actingRef.current = true
     setBusy(true)
     try {
-      const cell = computerTicTacToeMove(local.board, 1, difficulty)
+      const cell = computerTicTacToeMove(local.board, 1, difficulty, Math.random, local)
       if (cell === null) return
-      const result = applyTicTacToeMove({ board: local.board, turn: 1 }, cell)
+      const result = applyTicTacToeMove(local, cell)
       if (!result) return
       if (isC4SoundEnabled()) playDropThud()
       setLocalOutcome(result, 1, cell)
@@ -262,6 +293,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     const next: LocalTicTacToe = {
       ...local,
       board: target.board,
+      marks: target.marks,
       turn: target.turn,
       status: target.status,
       winner: target.winner,
@@ -274,7 +306,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
 
   const startLocalGame = () => {
     const next: LocalTicTacToe = {
-      board: startingBoard(),
+      board: startingBoard(options.size),
+      rules: options.rules,
+      marks: [],
       turn: 0,
       status: 'playing',
       winner: null,
@@ -338,7 +372,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
       if (!local) return
       const nextStarter = other(local.startedBy)
       const next: LocalTicTacToe = {
-        board: startingBoard(),
+        board: startingBoard(options.size),
+        rules: options.rules,
+        marks: [],
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -355,7 +391,8 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     const nextStarter = other(game.started_by)
     const next: TicTacToeGame = {
       ...game,
-      board: startingBoard(),
+      board: startingBoard(size),
+      marks: [],
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -371,7 +408,9 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     const next: TicTacToeGame = {
       household_id: householdId,
       player_one: me.id,
-      board: startingBoard(),
+      board: startingBoard(options.size),
+      rules: options.rules,
+      marks: [],
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -383,6 +422,46 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
     }
     await persist(next, 'Could not start the game. Try again.')
   }
+
+  // Nobody has made a choice on this board yet, so its options can change.
+  // (The computer may have opened; that doesn't lock anything.)
+  const untouched = view?.status === 'playing' && (mode === 'computer'
+    ? !(local?.history ?? []).some((snapshot) => snapshot.turn === 0)
+    : view.lastMove === null)
+  // Partner games show the options they are being played with.
+  const shownOptions = mode === 'partner' && view ? { size, rules: view.rules } : options
+  const pickOptions = (next: OptionsOf<typeof TIC_TAC_TOE_CHOICES>) => {
+    setOptions(next)
+    if (!untouched) return
+    if (mode === 'computer') {
+      if (!local) return
+      const restarted: LocalTicTacToe = { ...local, board: startingBoard(next.size), rules: next.rules, marks: [], turn: local.startedBy, lastMove: null, history: [] }
+      setLocal(restarted)
+      saveLocalGame(localKey(householdId), restarted)
+    } else if (game) {
+      void persist({ ...game, board: startingBoard(next.size), rules: next.rules, marks: [], updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const lockOptions = busy || (mode === 'partner' && !!view && !untouched)
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Board"
+        value={shownOptions.size}
+        options={[{ value: 3, label: '3 × 3' }, { value: 4, label: '4 × 4' }, { value: 5, label: '5 × 5' }]}
+        onPick={(size) => { pickOptions({ ...shownOptions, size }) }}
+        disabled={lockOptions}
+      />
+      <OptionButtons
+        label="Mode"
+        value={shownOptions.rules}
+        options={[{ value: 'classic', label: 'Classic' }, { value: 'vanishing', label: 'Vanishing' }]}
+        onPick={(rules) => { pickOptions({ ...shownOptions, rules }) }}
+        disabled={lockOptions}
+        hint={[shownOptions.rules === 'vanishing' ? `You each keep ${winLengthOf(shownOptions.size)} marks. Your next one takes your oldest away.` : `${winLengthOf(shownOptions.size)} in a row wins.`, optionsHint(mode === 'computer', !!view, untouched)].filter(Boolean).join(' ')}
+      />
+    </>
+  )
 
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
@@ -438,9 +517,10 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
             <p className="text-xs text-muted">
               {difficulty === 'chill'
                 ? 'Takes wins, blocks immediate losses, and otherwise plays casually.'
-                : 'Searches the whole game and plays to avoid forced losses.'}
+                : 'Reads several moves ahead. On the 3 × 3 board it never loses a classic game.'}
             </p>
           </div>
+          {view && optionPickers}
           {local && local.status === 'playing' && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -454,9 +534,10 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
             {mode === 'computer'
-              ? 'A quick game of Tic Tac Toe against the computer. Three in a row wins; a full board is a draw. Wins here stay on this device.'
-              : `Play Tic Tac Toe with ${partner.display_name}. Three in a row wins; a full board is a draw. Every move syncs to their phone right away.`}
+              ? 'A quick game of Tic Tac Toe against the computer. Wins here stay on this device.'
+              : `Play Tic Tac Toe with ${partner.display_name}. Every move syncs to their phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             onClick={() => { if (mode === 'computer') { startLocalGame() } else { void startGame() } }}
@@ -484,7 +565,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
                       <span aria-live="polite" className="sr-only">{statusText}</span>
                     </>
                   )}
-                  <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  <div className={`min-w-0 bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
                       {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
@@ -501,14 +582,14 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
           </div>
 
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-3 space-y-3">
-            <div className="grid grid-cols-3 gap-2">
+            <SquareBoard size={size} gap={size === 3 ? 8 : 6}>
               {view.board.map((cellValue, cell) => {
                 const playable = myTurn && cellValue === 0 && legalCells.has(cell)
                 const isLast = view.lastMove?.cell === cell
                 const isWinning = winLine?.includes(cell) ?? false
                 const label = cellValue === 0
-                  ? `${cellToCoord(cell)}, ${playable ? 'your move' : 'empty'}`
-                  : `${cellToCoord(cell)}, ${cellValue === (myPlayer === 0 ? 1 : 2) ? 'your mark' : 'their mark'}`
+                  ? `${cellToCoord(cell, size)}, ${playable ? 'your move' : 'empty'}`
+                  : `${cellToCoord(cell, size)}, ${cellValue === (myPlayer === 0 ? 1 : 2) ? 'your mark' : 'their mark'}${leaving === cell ? ', leaves next' : ''}`
                 return (
                   <button
                     key={cell}
@@ -516,16 +597,16 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
                     disabled={!playable}
                     onClick={() => { void play(cell) }}
                     aria-label={label}
-                    className={`aspect-square rounded-xl bg-c4-hole flex items-center justify-center text-5xl font-extrabold ${playable ? 'reversi-ready' : ''} ${isWinning ? 'c4-win' : ''} ${isLast && !isWinning ? 'reversi-last' : ''}`}>
+                    className={`relative min-w-0 min-h-0 rounded-xl bg-c4-hole font-extrabold ${size === 3 ? 'text-5xl' : size === 4 ? 'text-4xl' : 'text-3xl'} ${playable ? 'reversi-ready' : ''} ${isWinning ? 'c4-win' : ''} ${isLast && !isWinning ? 'reversi-last' : ''}`}>
                     {cellValue !== 0 && (
-                      <span aria-hidden="true" className="tic-tac-toe-drop text-white">
-                        {cellValue === 1 ? 'X' : 'O'}
+                      <span aria-hidden="true" className={`absolute inset-0 flex items-center justify-center leading-none text-white ${leaving === cell ? 'opacity-40' : ''}`}>
+                        <span className="tic-tac-toe-drop">{cellValue === 1 ? 'X' : 'O'}</span>
                       </span>
                     )}
                   </button>
                 )
               })}
-            </div>
+            </SquareBoard>
             <ScoreStrip
               sides={[
                 { name: me.display_name, score: scores ? scores[myPlayer] : 0, mark: myPlayer === 0 ? 'X' : 'O' },
@@ -558,6 +639,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              {optionPickers}
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-ink">Turn alerts</p>
                 <AlertsSection

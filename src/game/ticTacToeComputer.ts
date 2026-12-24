@@ -1,48 +1,65 @@
 import type { Difficulty } from './difficulty'
+import { boardWorth, cellWorth } from './lineSearch'
 import {
   applyTicTacToeMove,
-  findTicTacToeWinLine,
   legalMoves,
   other,
+  sizeOfTicTacToe,
+  winLengthOf,
   type Player,
   type TicTacToeBoard,
+  type TicTacToeState,
 } from './ticTacToeRules'
 
 // The computer opponent for Tic Tac Toe. Chill takes an immediate win, blocks
-// an immediate loss, and otherwise picks casually. Savy searches the whole
-// remaining game tree and prefers faster wins and slower losses.
+// an immediate loss, and otherwise plays casually: anywhere on the 3 x 3
+// board, and a decent spot on the bigger ones. Savy reads ahead: to the end
+// of a 3 x 3 game, several moves on the others.
 
-function randomPick(cells: number[], random: () => number): number {
-  const index = Math.min(cells.length - 1, Math.floor(random() * cells.length))
-  return cells[index] ?? cells[0]
+const WIN = 1e6
+
+const randomPick = (cells: number[], random: () => number): number =>
+  cells[Math.min(cells.length - 1, Math.floor(random() * cells.length))]
+
+const immediateWins = (state: TicTacToeState): number[] =>
+  legalMoves(state.board).filter((cell) => applyTicTacToeMove(state, cell)?.winner === state.turn)
+
+// Empty cells with the lines they build and break up, best first.
+function ranked({ board, turn }: TicTacToeState): { cell: number; score: number }[] {
+  const size = sizeOfTicTacToe(board)
+  const win = winLengthOf(size)
+  return legalMoves(board)
+    .map((cell) => ({ cell, score: cellWorth(board, size, win, cell, turn === 0 ? 1 : 2) + cellWorth(board, size, win, cell, turn === 0 ? 2 : 1) }))
+    .sort((a, b) => b.score - a.score)
 }
 
-function immediateWins(board: TicTacToeBoard, player: Player): number[] {
-  const wins: number[] = []
-  for (const cell of legalMoves(board)) {
-    const result = applyTicTacToeMove({ board, turn: player }, cell)
-    if (result?.winner === player) wins.push(cell)
+function searchDepth({ board, rules }: TicTacToeState): number {
+  const size = sizeOfTicTacToe(board)
+  if (size === 3) return 9
+  if (rules === 'vanishing') return size === 4 ? 6 : 4
+  return size === 4 ? 6 : 5
+}
+
+// The value of `state` for the player to move. A sooner win and a later loss
+// are worth more, so Savy never drags its feet or gives up early.
+function search(state: TicTacToeState, depth: number, alpha: number, beta: number): number {
+  if (depth === 0) {
+    const size = sizeOfTicTacToe(state.board)
+    return boardWorth(state.board, size, winLengthOf(size), state.turn === 0 ? 1 : 2)
   }
-  return wins
-}
-
-// Score from the AI player's point of view. A win is worth more the sooner it
-// happens; a loss is worth less the later it happens, so Savy takes the safest
-// route through a winning or losing position.
-function minimax(board: TicTacToeBoard, turn: Player, ai: Player, depth: number): number {
-  if (findTicTacToeWinLine(board, ai) !== null) return 10 - depth
-  if (findTicTacToeWinLine(board, other(ai)) !== null) return depth - 10
-  const moves = legalMoves(board)
-  if (moves.length === 0) return 0
-
-  let best = turn === ai ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY
-  for (const cell of moves) {
-    const result = applyTicTacToeMove({ board, turn }, cell)
-    if (!result) continue
-    const score = minimax(result.board, other(turn), ai, depth + 1)
-    best = turn === ai ? Math.max(best, score) : Math.min(best, score)
+  let best = Number.NEGATIVE_INFINITY
+  for (const { cell } of ranked(state)) {
+    best = Math.max(best, scoreMove(state, cell, depth, Math.max(alpha, best), beta))
+    if (best >= beta) break
   }
   return best
+}
+
+function scoreMove(state: TicTacToeState, cell: number, depth: number, alpha: number, beta: number): number {
+  const result = applyTicTacToeMove(state, cell)
+  if (!result) return Number.NEGATIVE_INFINITY
+  if (result.finished) return result.winner === null ? 0 : WIN + depth
+  return -search({ ...state, board: result.board, marks: result.marks, turn: result.turn }, depth - 1, -beta, -alpha)
 }
 
 export function computerTicTacToeMove(
@@ -50,30 +67,32 @@ export function computerTicTacToeMove(
   player: Player,
   difficulty: Difficulty = 'chill',
   random: () => number = Math.random,
+  game: Pick<TicTacToeState, 'rules' | 'marks'> = {},
 ): number | null {
   const options = legalMoves(board)
   if (options.length === 0) return null
+  const state: TicTacToeState = { ...game, board, turn: player }
 
+  const wins = immediateWins(state)
+  if (wins.length > 0) return randomPick(wins, random)
   if (difficulty === 'chill') {
-    const wins = immediateWins(board, player)
-    if (wins.length > 0) return randomPick(wins, random)
-    const blocks = immediateWins(board, other(player))
+    const blocks = immediateWins({ ...state, turn: other(player) })
     if (blocks.length > 0) return randomPick(blocks, random)
-    return randomPick(options, random)
+    if (sizeOfTicTacToe(board) === 3) return randomPick(options, random)
+    const spots = ranked(state)
+    return randomPick(spots.filter(({ score }) => score >= spots[0].score * 0.7).map(({ cell }) => cell), random)
   }
 
+  const depth = searchDepth(state)
   let best = Number.NEGATIVE_INFINITY
   let bestCells: number[] = []
-  for (const cell of options) {
-    const result = applyTicTacToeMove({ board, turn: player }, cell)
-    if (!result) continue
-    const score = minimax(result.board, other(player), player, 1)
+  for (const { cell } of ranked(state)) {
+    // The window sits just below `best`, so equal moves still tie exactly.
+    const score = scoreMove(state, cell, depth, best - 1, Number.POSITIVE_INFINITY)
     if (score > best) {
       best = score
       bestCells = [cell]
-    } else if (score === best) {
-      bestCells.push(cell)
-    }
+    } else if (score === best) bestCells.push(cell)
   }
-  return bestCells.length > 0 ? randomPick(bestCells, random) : options[0] ?? null
+  return randomPick(bestCells, random)
 }

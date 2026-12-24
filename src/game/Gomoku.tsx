@@ -4,17 +4,23 @@ import type { Profile } from '../lib/types'
 import {
   applyGomokuMove,
   cellToCoord,
+  DEFAULT_WIN_LENGTH,
   emptyGomokuBoard,
+  GOMOKU_CHOICES,
   gomokuScores,
   legalMoves,
   other,
   isGomokuBoard,
   isGomokuLastMove,
+  isGomokuWinLength,
+  sizeOfGomoku,
+  winningLine,
   type Player,
   type GomokuBoard,
   type GomokuLastMove,
   type GomokuMoveResult,
   type GomokuStatus,
+  type GomokuWinLength,
 } from './gomokuRules'
 import { computerGomokuMove } from './gomokuComputer'
 import { saveGomokuGame, type GomokuGame } from './gomokuApi'
@@ -32,10 +38,13 @@ import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
 import { ScoreStrip } from './ScoreStrip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, useGameOptions, type OptionsOf } from './gameOptions'
+import { SquareBoard } from './SquareBoard'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
-// Gomoku (five-in-a-row) against the other person in your household (or against
+// Gomoku against the other person in your household (or against
 // the computer), sharing one row in Supabase like the other mini games, with
 // the same turn cues: vibrate on Android, pulse the status pill, chime if
 // the sound opt-in is on, and a web push when the app is closed (same
@@ -44,6 +53,7 @@ import GameResult from './GameResult'
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-gomoku-mode'
+const OPTIONS_KEY = 'calbud-gomoku-options'
 const localKey = (householdId: string) => `calbud-gomoku-local-${householdId}`
 
 // The two stone colors: the side that started the game (started_by) plays
@@ -68,6 +78,8 @@ interface LocalGomoku {
   winner: Player | null
   startedBy: Player
   lastMove: GomokuLastMove | null
+  // How many in a row win; missing in older saves, which are 5.
+  win?: GomokuWinLength
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
   // Pre-action snapshots for undo. Older saves predate it; missing is empty.
@@ -82,6 +94,7 @@ interface GomokuView {
   status: GomokuStatus
   winner: Player | null
   startedBy: Player
+  win: GomokuWinLength
   wins_one: number
   wins_two: number
   // The last placement, or null on a fresh game or a reset.
@@ -95,6 +108,7 @@ const isLocalGomoku = (value: unknown): value is LocalGomoku =>
   (value.status === 'playing' || value.status === 'finished') &&
   (value.winner === null || value.winner === 0 || value.winner === 1) &&
   (value.startedBy === 0 || value.startedBy === 1) &&
+  (value.win === undefined || isGomokuWinLength(value.win)) &&
   // Older saved games predate lastMove; anything missing or null counts as
   // "no mark".
   (value.lastMove === undefined || value.lastMove === null || isGomokuLastMove(value.lastMove)) &&
@@ -126,6 +140,8 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
   const [mode, switchMode] = useGameMode(MODE_KEY)
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
+  // The board and mode new games start with on this device.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, GOMOKU_CHOICES)
   // Whether the partner's phone is on the household presence channel.
   const partnerOnline = usePartnerOnline()
   // The computer game lives on this device only, in localStorage.
@@ -152,6 +168,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
         // The row may predate the column (or lack it): degrade to player 0
         // starting dark.
         startedBy: game.started_by === 0 || game.started_by === 1 ? game.started_by : 0,
+        win: isGomokuWinLength(game.win_length) ? game.win_length : DEFAULT_WIN_LENGTH,
         wins_one: game.wins_one,
         wins_two: game.wins_two,
         // The row may predate the column (or lack it): degrade to "no mark".
@@ -165,6 +182,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
         status: local.status,
         winner: local.winner,
         startedBy: local.startedBy,
+        win: local.win ?? DEFAULT_WIN_LENGTH,
         wins_one: local.wins[0],
         wins_two: local.wins[1],
         lastMove: local.lastMove ?? null,
@@ -174,11 +192,13 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
   const myTurn = !!view && view.status === 'playing' && view.turn === myPlayer && !busy
   // The cells this phone may tap right now: its legal moves, its turn.
   const legalCells = useMemo(
-    () => new Set(view && view.status === 'playing' && view.turn === myPlayer ? legalMoves(view.board, myPlayer) : []),
+    () => new Set(view && view.status === 'playing' && view.turn === myPlayer ? legalMoves(view.board) : []),
     [view, myPlayer],
   )
 
   const scores = view ? gomokuScores(view.board) : null
+  const size = view ? sizeOfGomoku(view.board) : 10
+  const winLine = new Set(view?.status === 'finished' && view.lastMove ? winningLine(view.board, view.lastMove.cell, view.win) : [])
 
   const statusText = !view
     ? null
@@ -198,9 +218,9 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
   // opponent's move read the same. A fresh game shows the goal instead.
   const actionLine = (() => {
     const move = view?.lastMove ?? null
-    if (!move) return 'Line up five of yours — first to a row wins'
+    if (!move) return `First to ${view?.win ?? DEFAULT_WIN_LENGTH} in a row wins`
     const who = move.player === myPlayer ? 'You' : rivalName
-    return `${who} played ${cellToCoord(move.cell)}`
+    return `${who} played ${cellToCoord(move.cell, size)}`
   })()
 
   // The shared end-of-game screen: shows whenever the game is over, with
@@ -275,7 +295,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
     unlockAudio()
     actingRef.current = true
     try {
-      const result = applyGomokuMove({ board: view.board, turn: view.turn }, cell)
+      const result = applyGomokuMove({ board: view.board, turn: view.turn }, cell, view.win)
       if (!result) return
       if (isC4SoundEnabled()) playDropThud()
       if (mode === 'computer') setLocalOutcome(result, myPlayer, cell)
@@ -303,9 +323,9 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
     actingRef.current = true
     setBusy(true)
     try {
-      const cell = computerGomokuMove(local.board, 1, difficulty)
+      const cell = computerGomokuMove(local.board, 1, difficulty, local.win)
       if (cell === null) return
-      const result = applyGomokuMove({ board: local.board, turn: 1 }, cell)
+      const result = applyGomokuMove({ board: local.board, turn: 1 }, cell, local.win)
       if (!result) return
       if (isC4SoundEnabled()) playDropThud()
       setLocalOutcome(result, 1, cell)
@@ -342,7 +362,8 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
 
   const startLocalGame = () => {
     const next: LocalGomoku = {
-      board: emptyGomokuBoard(),
+      board: emptyGomokuBoard(options.size),
+      win: options.win,
       turn: 0,
       status: 'playing',
       winner: null,
@@ -414,7 +435,8 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
       if (!local) return
       const nextStarter = other(local.startedBy)
       const next: LocalGomoku = {
-        board: emptyGomokuBoard(),
+        board: emptyGomokuBoard(options.size),
+        win: options.win,
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -431,7 +453,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
     const nextStarter = other(game.started_by)
     const next: GomokuGame = {
       ...game,
-      board: emptyGomokuBoard(),
+      board: emptyGomokuBoard(size),
       started_by: nextStarter,
       turn: nextStarter,
       status: 'playing',
@@ -449,7 +471,8 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
     const next: GomokuGame = {
       household_id: householdId,
       player_one: me.id,
-      board: emptyGomokuBoard(),
+      board: emptyGomokuBoard(options.size),
+      win_length: options.win,
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -461,6 +484,46 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
     }
     await persist(next, 'Could not start the game. Try again.')
   }
+
+  // Nobody has made a choice on this board yet, so its options can change.
+  // (The computer may have opened; that doesn't lock anything.)
+  const untouched = view?.status === 'playing' && (mode === 'computer'
+    ? !(local?.history ?? []).some((snapshot) => snapshot.turn === 0)
+    : view.lastMove === null)
+  // Partner games show the options they are being played with.
+  const shownOptions = mode === 'partner' && view ? { size, win: view.win } : options
+  const pickOptions = (next: OptionsOf<typeof GOMOKU_CHOICES>) => {
+    setOptions(next)
+    if (!untouched) return
+    if (mode === 'computer') {
+      if (!local) return
+      const restarted: LocalGomoku = { ...local, board: emptyGomokuBoard(next.size), win: next.win, turn: local.startedBy, lastMove: null, history: [] }
+      setLocal(restarted)
+      saveLocalGame(localKey(householdId), restarted)
+    } else if (game) {
+      void persist({ ...game, board: emptyGomokuBoard(next.size), win_length: next.win, updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const lockOptions = busy || (mode === 'partner' && !!view && !untouched)
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Board"
+        value={shownOptions.size}
+        options={[{ value: 10, label: '10 × 10' }, { value: 13, label: '13 × 13' }]}
+        onPick={(size) => { pickOptions({ ...shownOptions, size }) }}
+        disabled={lockOptions}
+      />
+      <OptionButtons
+        label="To win"
+        value={shownOptions.win}
+        options={[{ value: 4, label: '4 in a row' }, { value: 5, label: '5 in a row' }, { value: 6, label: '6 in a row' }]}
+        onPick={(win) => { pickOptions({ ...shownOptions, win }) }}
+        disabled={lockOptions}
+        hint={optionsHint(mode === 'computer', !!view, untouched)}
+      />
+    </>
+  )
 
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
@@ -518,10 +581,11 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
             </div>
             <p className="text-xs text-muted">
               {difficulty === 'chill'
-                ? 'Plays the most open move, and blocks a line you are about to complete.'
-                : 'Looks one move ahead: grabs its win or blocks yours, then plays the livest move.'}
+                ? 'Builds its own lines and blocks yours, but only looks at the board as it stands.'
+                : 'Reads several moves ahead and sets up double threats.'}
             </p>
           </div>
+          {view && optionPickers}
           {local && local.status === 'playing' && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -535,9 +599,10 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
             {mode === 'computer'
-              ? 'A quick game of Gomoku against the computer. Place stones on the board and line up five in a row — horizontal, vertical or diagonal — to win. Wins here stay on this device and never count toward the household tallies.'
-              : `Play Gomoku with ${partner.display_name}. Place stones on the board and line up five in a row — horizontal, vertical or diagonal — to win. Every move syncs to their phone right away.`}
+              ? 'A quick game of Gomoku against the computer. Line up your stones in a row, straight or diagonal, before it does. Wins here stay on this device and never count toward the household tallies.'
+              : `Play Gomoku with ${partner.display_name}. Line up your stones in a row, straight or diagonal, to win. Every move syncs to their phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             onClick={() => { if (mode === 'computer') { startLocalGame() } else { void startGame() } }}
@@ -545,7 +610,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
             {mode === 'computer' ? 'Play vs computer' : 'Start game'}
           </button>
           <p className="text-xs text-muted">
-            First to line up five wins.
+            A full board without a line is a draw.
           </p>
         </div>
       ) : (
@@ -569,7 +634,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
                       <span aria-live="polite" className="sr-only">{statusText}</span>
                     </>
                   )}
-                  <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  <div className={`min-w-0 bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
                       {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
@@ -585,17 +650,17 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
             })}
           </div>
 
-          {/* The wooden panel: the 10 x 10 board and the stone counts on a dark
+          {/* The wooden panel: the board and the stone counts on a dark
               inset (white small text fails contrast on the light oak). */}
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
-            <div className="grid grid-cols-10 gap-[3px]">
+            <SquareBoard size={size} gap={size === 10 ? 3 : 2}>
               {view.board.map((cellValue, cell) => {
                 const isLegal = myTurn && legalCells.has(cell)
                 const isLast = view.lastMove !== null && view.lastMove.cell === cell
                 const stonePlayer: Player | null = cellValue === 1 ? 0 : cellValue === 2 ? 1 : null
                 const label = stonePlayer === null
-                  ? `${cellToCoord(cell).toUpperCase()}, ${isLegal ? 'legal move' : 'empty'}`
-                  : `${cellToCoord(cell).toUpperCase()}, ${stonePlayer === myPlayer ? 'your stone' : 'their stone'}`
+                  ? `${cellToCoord(cell, size).toUpperCase()}, ${isLegal ? 'legal move' : 'empty'}`
+                  : `${cellToCoord(cell, size).toUpperCase()}, ${stonePlayer === myPlayer ? 'your stone' : 'their stone'}`
                 return (
                   <button
                     key={cell}
@@ -603,16 +668,16 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
                     disabled={!isLegal}
                     onClick={() => { void play(cell) }}
                     aria-label={label}
-                    className={`aspect-square rounded-[3px] bg-c4-hole flex items-center justify-center p-[10%] ${isLegal ? 'reversi-ready' : ''}`}>
+                    className={`relative min-w-0 min-h-0 rounded-[3px] bg-c4-hole ${isLegal ? 'reversi-ready' : ''}`}>
                     {stonePlayer !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${stoneClass(stonePlayer, view.startedBy)} ${isLast ? 'reversi-last c4-drop' : ''}`}
+                        className={`absolute inset-[10%] rounded-full c4-disc ${stoneClass(stonePlayer, view.startedBy)} ${winLine.has(cell) ? 'reversi-last' : ''} ${isLast ? 'reversi-last c4-drop' : ''}`}
                       />
                     )}
                   </button>
                 )
               })}
-            </div>
+            </SquareBoard>
             <ScoreStrip
               sides={[
                 { name: me.display_name, score: scores ? scores[myPlayer] : 0, mark: <span className={`w-3 h-3 rounded-full c4-disc ${stoneClass(myPlayer, view.startedBy)}`} /> },
@@ -645,6 +710,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              {optionPickers}
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-ink">Turn alerts</p>
                 <AlertsSection

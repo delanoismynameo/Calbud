@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
 import {
@@ -8,13 +8,16 @@ import {
   describeLine,
   dotsScores,
   dotsWinner,
+  DOTS_CHOICES,
   emptyDotsState,
   horizontalLine,
   isDotsState,
   isDotsLastMove,
   other,
+  sizeOfDots,
   verticalLine,
   type DotsLastMove,
+  type DotsRules,
   type DotsState,
   type DotsStatus,
   type DotsValue,
@@ -37,6 +40,8 @@ import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
 import { GameChip } from './GameChip'
 import { ScoreStrip } from './ScoreStrip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, useGameOptions, type OptionsOf } from './gameOptions'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
@@ -49,14 +54,15 @@ import GameResult from './GameResult'
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-dots-mode'
+const OPTIONS_KEY = 'calbud-dots-options'
 const localKey = (householdId: string) => `calbud-dots-local-${householdId}`
 
 // The board is drawn on a grid of 11 x 11 slots: dots on the even/even
 // crossings, line buttons on the even-odd (horizontal) and odd-even
-// (vertical) slots, and the 25 squares on the odd/odd slots. The dot tracks
-// are a fixed 16px; the five square tracks between them share the rest, and
-// the square aspect keeps the squares square.
-const BOARD_TEMPLATE = 'repeat(5, 16px 1fr) 16px'
+// (vertical) slots, and the squares on the odd/odd slots. The dot tracks
+// are a fixed width; the square tracks between them share the rest, and the
+// square board keeps the squares square.
+const boardTemplate = (size: number, track: number) => `repeat(${size}, ${track}px minmax(0, 1fr)) ${track}px`
 
 // A pre-action snapshot of a computer game, for undo.
 interface LocalDotsSnapshot {
@@ -77,6 +83,8 @@ interface LocalDots {
   winner: Player | null
   startedBy: Player
   lastMove: DotsLastMove | null
+  // Missing in saves from before the "fewest" game.
+  rules?: DotsRules
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
   // Pre-action snapshots for undo. Older saves predate it; missing is empty.
@@ -91,6 +99,7 @@ interface DotsView {
   turn: Player
   status: DotsStatus
   winner: Player | null
+  rules: DotsRules
   wins_one: number
   wins_two: number
   // The last line drawn, or null on a fresh game or a reset.
@@ -103,6 +112,7 @@ const isLocalDots = (value: unknown): value is LocalDots =>
   (value.startedBy === 0 || value.startedBy === 1) &&
   // Older saved games predate lastMove; anything missing counts as "no mark".
   (value.lastMove === undefined || value.lastMove === null || isDotsLastMove(value.lastMove)) &&
+  (value.rules === undefined || value.rules === 'most' || value.rules === 'fewest') &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
   value.wins.every((n) => typeof n === 'number') &&
@@ -110,6 +120,8 @@ const isLocalDots = (value: unknown): value is LocalDots =>
   // no undo until the next action starts recording.
   (value.history === undefined ||
     (Array.isArray(value.history) && value.history.every(isRecord)))
+
+type DotsBoardStyle = CSSProperties & { '--track': string; '--squares': number }
 
 interface Props {
   householdId: string
@@ -127,6 +139,8 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
   const [mode, switchMode] = useGameMode(MODE_KEY)
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
+  // The board and mode new games start with on this device.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, DOTS_CHOICES)
   // Whether the partner's phone is on the household presence channel.
   const partnerOnline = usePartnerOnline()
   // The computer game lives on this device only, in localStorage.
@@ -151,6 +165,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
         turn: game.turn,
         status: game.status,
         winner: game.winner,
+        rules: game.rules === 'fewest' ? 'fewest' : 'most',
         wins_one: game.wins_one,
         wins_two: game.wins_two,
         // The row may predate the column (or lack it): degrade to "no mark".
@@ -164,6 +179,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
         turn: local.turn,
         status: local.status,
         winner: local.winner,
+        rules: local.rules ?? 'most',
         wins_one: local.wins[0],
         wins_two: local.wins[1],
         lastMove: local.lastMove ?? null,
@@ -204,18 +220,20 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
           ? 'Computer is thinking…'
           : `${rivalName}'s turn`
 
+  const size = view ? sizeOfDots(view) : 5
+
   // What just happened, from the row's last line: your move and the
   // opponent's move read the same. A fresh game shows the goal instead.
   const actionLine = (() => {
     const move = view?.lastMove ?? null
-    if (!view || !state || !move) return 'Complete the fourth side of a square to take it — and go again'
+    if (!view || !state || !move) return view?.rules === 'fewest' ? 'Fewest squares wins. Taking one makes you go again' : 'Complete the fourth side of a square to take it — and go again'
     const who = move.player === myPlayer ? 'You' : rivalName
     if (!move.captured) return `${who} drew a line`
     // The squares the line just completed: owned by the mover now, and a
     // completed square always carries all four of its lines, so these are
     // exactly the ones this line took.
-    const taken = boxesOfLine(move.line).filter((box) => state.boxes[box] === (move.player === 0 ? 1 : 2))
-    const names = taken.map(boxName).join(' and ')
+    const taken = boxesOfLine(move.line, size).filter((box) => state.boxes[box] === (move.player === 0 ? 1 : 2))
+    const names = taken.map((box) => boxName(box, size)).join(' and ')
     const again = view.status === 'playing' && move.player === view.turn ? (move.player === myPlayer ? ' — go again!' : ' and goes again') : ''
     return `${who} took ${names}${again}`
   })()
@@ -235,7 +253,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
   const setLocalOutcome = (lines: DotsValue[], boxes: DotsValue[], turn: Player, captured: boolean, finished: boolean, mover: Player, line: number) => {
     setLocal((prev) => {
       if (!prev) return prev
-      const winner = finished ? dotsWinner({ lines, boxes, turn }) : null
+      const winner = finished ? dotsWinner({ lines, boxes, turn }, prev.rules) : null
       const nextLocal: LocalDots = {
         ...prev,
         lines,
@@ -268,7 +286,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
   // only when the turn really changed hands and the save landed.
   const landShared = async (lines: DotsValue[], boxes: DotsValue[], turn: Player, captured: boolean, finished: boolean, mover: Player, line: number) => {
     if (!game) return
-    const winner = finished ? dotsWinner({ lines, boxes, turn }) : null
+    const winner = finished ? dotsWinner({ lines, boxes, turn }, game.rules) : null
     const nextRow: DotsGame = {
       ...game,
       lines,
@@ -327,7 +345,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     actingRef.current = true
     setBusy(true)
     try {
-      const line = computerDotsLine({ lines: local.lines, boxes: local.boxes, turn: 1 }, difficulty)
+      const line = computerDotsLine({ lines: local.lines, boxes: local.boxes, turn: 1 }, difficulty, local.rules)
       if (line === null) return
       const result = applyDotsMove({ lines: local.lines, boxes: local.boxes, turn: 1 }, line)
       if (!result) return
@@ -366,10 +384,11 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
   }
 
   const startLocalGame = () => {
-    const fresh = emptyDotsState()
+    const fresh = emptyDotsState(options.size)
     const next: LocalDots = {
       lines: fresh.lines,
       boxes: fresh.boxes,
+      rules: options.rules,
       turn: 0,
       status: 'playing',
       winner: null,
@@ -440,10 +459,11 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     if (mode === 'computer') {
       if (!local) return
       const nextStarter = other(local.startedBy)
-      const fresh = emptyDotsState()
+      const fresh = emptyDotsState(options.size)
       const next: LocalDots = {
         lines: fresh.lines,
         boxes: fresh.boxes,
+        rules: options.rules,
         turn: nextStarter,
         status: 'playing',
         winner: null,
@@ -458,7 +478,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     }
     if (!game) return
     const nextStarter = other(game.started_by === 0 || game.started_by === 1 ? game.started_by : 0)
-    const fresh = emptyDotsState()
+    const fresh = emptyDotsState(size)
     const next: DotsGame = {
       ...game,
       lines: fresh.lines,
@@ -477,12 +497,13 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
   }
 
   const startGame = async () => {
-    const fresh = emptyDotsState()
+    const fresh = emptyDotsState(options.size)
     const next: DotsGame = {
       household_id: householdId,
       player_one: me.id,
       lines: fresh.lines,
       boxes: fresh.boxes,
+      rules: options.rules,
       started_by: 0,
       turn: 0,
       status: 'playing',
@@ -494,6 +515,46 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     }
     await persist(next, 'Could not start the game. Try again.')
   }
+
+  // Nobody has made a choice on this board yet, so its options can change.
+  // (The computer may have opened; that doesn't lock anything.)
+  const untouched = view?.status === 'playing' && (mode === 'computer'
+    ? !(local?.history ?? []).some((snapshot) => snapshot.turn === 0)
+    : view.lastMove === null)
+  // Partner games show the options they are being played with.
+  const shownOptions = mode === 'partner' && view ? { size, rules: view.rules } : options
+  const pickOptions = (next: OptionsOf<typeof DOTS_CHOICES>) => {
+    setOptions(next)
+    if (!untouched) return
+    if (mode === 'computer') {
+      if (!local) return
+      const restarted: LocalDots = { ...local, lines: emptyDotsState(next.size).lines, boxes: emptyDotsState(next.size).boxes, rules: next.rules, turn: local.startedBy, lastMove: null, history: [] }
+      setLocal(restarted)
+      saveLocalGame(localKey(householdId), restarted)
+    } else if (game) {
+      void persist({ ...game, lines: emptyDotsState(next.size).lines, boxes: emptyDotsState(next.size).boxes, rules: next.rules, updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const lockOptions = busy || (mode === 'partner' && !!view && !untouched)
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Board"
+        value={shownOptions.size}
+        options={[{ value: 4, label: '4 × 4' }, { value: 5, label: '5 × 5' }, { value: 7, label: '7 × 7' }]}
+        onPick={(size) => { pickOptions({ ...shownOptions, size }) }}
+        disabled={lockOptions}
+      />
+      <OptionButtons
+        label="Mode"
+        value={shownOptions.rules}
+        options={[{ value: 'most', label: 'Most squares' }, { value: 'fewest', label: 'Fewest squares' }]}
+        onPick={(rules) => { pickOptions({ ...shownOptions, rules }) }}
+        disabled={lockOptions}
+        hint={[shownOptions.rules === 'fewest' ? 'Fewest squares wins, so try not to finish any.' : 'Most squares wins when the board is full.', optionsHint(mode === 'computer', !!view, untouched)].filter(Boolean).join(' ')}
+      />
+    </>
+  )
 
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
@@ -508,43 +569,45 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     )
   }
 
-  // One board slot of the 11 x 11 grid: a dot, a line button or a square.
+  // One slot of the board grid: a dot, a line button or a square.
+  const across = 2 * size + 1
+  const track = size === 7 ? 13 : 16
   const renderCell = (row: number, col: number) => {
-    const key = row * 11 + col
+    const key = row * across + col
     const evenRow = row % 2 === 0
     const evenCol = col % 2 === 0
     if (evenRow && evenCol) {
       // A dot on the crossing.
       return (
         <span key={key} className="flex items-center justify-center">
-          <span aria-hidden="true" className="w-3.5 h-3.5 dots-dot rounded-full bg-game-dot" />
+          <span aria-hidden="true" className="dots-dot w-[85%] h-[85%] rounded-full bg-game-dot" />
         </span>
       )
     }
     if (evenRow) {
       // A horizontal line: dot row row/2, gap (col-1)/2.
-      const line = horizontalLine(row / 2, (col - 1) / 2)
+      const line = horizontalLine(row / 2, (col - 1) / 2, size)
       return renderLineButton(key, line, false)
     }
     if (evenCol) {
       // A vertical line: square row (row-1)/2, dot column col/2.
-      const line = verticalLine((row - 1) / 2, col / 2)
+      const line = verticalLine((row - 1) / 2, col / 2, size)
       return renderLineButton(key, line, true)
     }
     // A square: row (row-1)/2, column (col-1)/2.
-    const box = ((row - 1) / 2) * 5 + (col - 1) / 2
+    const box = ((row - 1) / 2) * size + (col - 1) / 2
     const owner: Player | null = view && view.boxes[box] === 1 ? 0 : view && view.boxes[box] === 2 ? 1 : null
     // The square (or two) the last line completed gets the same cream ring
     // as the line itself.
     const last = view?.lastMove ?? null
-    const justTaken = last !== null && last.captured && owner === last.player && boxesOfLine(last.line).includes(box)
+    const justTaken = last !== null && last.captured && owner === last.player && boxesOfLine(last.line, size).includes(box)
     return (
-      <span key={key} className="flex items-center justify-center p-[5%]">
+      <span key={key} className="relative min-w-0 min-h-0">
         {owner !== null && (
           <span
             role="img"
-            aria-label={`${boxName(box)}, ${owner === myPlayer ? 'yours' : `${rivalName}'s`}`}
-            className={`w-full h-full rounded-[5px] ${justTaken ? 'c4-last' : 'c4-disc'}`}
+            aria-label={`${boxName(box, size)}, ${owner === myPlayer ? 'yours' : `${rivalName}'s`}`}
+            className={`absolute inset-[5%] rounded-[5px] ${justTaken ? 'c4-last' : 'c4-disc'}`}
             style={{ backgroundColor: lineColor(owner) }}
           />
         )}
@@ -556,7 +619,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
     const owner: Player | null = view && view.lines[line] === 1 ? 0 : view && view.lines[line] === 2 ? 1 : null
     const taken = owner !== null
     const isLast = view?.lastMove?.line === line
-    const label = `${describeLine(line)}, ${taken ? `taken by ${owner === myPlayer ? 'you' : rivalName}` : myTurn ? 'available' : 'empty'}`
+    const label = `${describeLine(line, size)}, ${taken ? `taken by ${owner === myPlayer ? 'you' : rivalName}` : myTurn ? 'available' : 'empty'}`
     return (
       <button
         key={key}
@@ -617,11 +680,14 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
               ))}
             </div>
             <p className="text-xs text-muted">
-              {difficulty === 'chill'
+              {shownOptions.rules === 'fewest'
+                ? difficulty === 'chill' ? 'Avoids squares while it can.' : 'Avoids squares and tries to leave you no way out.'
+                : difficulty === 'chill'
                 ? 'Grabs any free square it spots.'
                 : 'Takes free squares and never opens new ones for you.'}
             </p>
           </div>
+          {view && optionPickers}
           {local && local.status === 'playing' && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -635,9 +701,10 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
             {mode === 'computer'
-              ? 'A quick game of Dots & Boxes against the computer. Draw lines between the dots; complete the fourth side of a square to take it and go again — most squares wins when the board is full. Wins here stay on this device and never count toward the household tallies.'
-              : `Play Dots & Boxes with ${partner.display_name}. Draw lines between the dots; complete the fourth side of a square to take it and go again — most squares wins. Every move syncs to their phone right away.`}
+              ? 'A quick game of Dots & Boxes against the computer. Draw lines between the dots; complete the fourth side of a square to take it and go again. Wins here stay on this device and never count toward the household tallies.'
+              : `Play Dots & Boxes with ${partner.display_name}. Draw lines between the dots; complete the fourth side of a square to take it and go again. Every move syncs to their phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             onClick={() => { if (mode === 'computer') { startLocalGame() } else { void startGame() } }}
@@ -669,7 +736,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
                       <span aria-live="polite" className="sr-only">{statusText}</span>
                     </>
                   )}
-                  <div className={`bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
+                  <div className={`min-w-0 bg-card rounded-2xl shadow-card p-1.5 ${active ? 'ring-2 ring-c4-gold' : ''}`}>
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm font-bold text-ink truncate min-w-0">{name}</p>
                       {mode === 'partner' && player !== myPlayer && partnerOnline === true && (
@@ -690,12 +757,14 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
             <div className="p-1">
               <div
-                className="grid w-full aspect-square"
+                className="dots-board grid w-full aspect-square"
                 style={{
-                  gridTemplateColumns: BOARD_TEMPLATE,
-                  gridTemplateRows: BOARD_TEMPLATE,
-                }}>
-                {Array.from({ length: 121 }, (_, i) => renderCell(Math.floor(i / 11), i % 11))}
+                  gridTemplateColumns: boardTemplate(size, track),
+                  gridTemplateRows: boardTemplate(size, track),
+                  '--track': `${track}px`,
+                  '--squares': size,
+                } as DotsBoardStyle}>
+                {Array.from({ length: across * across }, (_, i) => renderCell(Math.floor(i / across), i % across))}
               </div>
             </div>
             <ScoreStrip
@@ -730,6 +799,7 @@ export default function Dots({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              {optionPickers}
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-ink">Turn alerts</p>
                 <AlertsSection

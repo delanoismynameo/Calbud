@@ -919,10 +919,10 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     data-col={col}
                     onClick={() => { void drop(col) }}
                     aria-label={`Drop a disc in column ${col + 1}`}
-                    className="aspect-square rounded-full bg-c4-hole shadow-inner flex items-center justify-center disabled:cursor-default">
+                    className="relative aspect-square rounded-full bg-c4-hole shadow-inner disabled:cursor-default">
                     {cell !== null && color !== null && (
                       <span
-                        className={`w-full h-full rounded-full c4-disc ${inLine ? 'c4-win' : ''} ${!inLine && lastDiscCell === i ? 'c4-last' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
+                        className={`absolute inset-0 rounded-full c4-disc ${inLine ? 'c4-win' : ''} ${!inLine && lastDiscCell === i ? 'c4-last' : ''} ${dimmed ? 'c4-dim' : ''} ${dropping.has(i) ? 'c4-drop' : ''}`}
                         style={discStyle}
                       />
                     )}
