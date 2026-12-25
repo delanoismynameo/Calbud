@@ -48,6 +48,7 @@ const ticTacToeGames = []
 const gomokuGames = []
 const dominoesGames = []
 const bankGames = []
+const drawGames = []
 // Start with Alice already in her own household, so the add-food flow is reachable.
 if (process.argv.includes('--in-household')) {
   households['h-alice'] = { id: 'h-alice', name: "Alice's household", invite_code: 'zzzz9999', created_at: '2026-10-27T00:00:00Z' }
@@ -464,7 +465,7 @@ http.createServer((req, res) => {
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // The newer mini games: one shared row per household each, same rules as mancala_games.
-    const newerGames = { '/rest/v1/dots_games': dotsGames, '/rest/v1/tic_tac_toe_games': ticTacToeGames, '/rest/v1/gomoku_games': gomokuGames, '/rest/v1/dominoes_games': dominoesGames, '/rest/v1/bank_games': bankGames }[url.pathname]
+    const newerGames = { '/rest/v1/dots_games': dotsGames, '/rest/v1/tic_tac_toe_games': ticTacToeGames, '/rest/v1/gomoku_games': gomokuGames, '/rest/v1/dominoes_games': dominoesGames, '/rest/v1/bank_games': bankGames, '/rest/v1/draw_games': drawGames }[url.pathname]
     if (newerGames) {
       const mine = profiles[ME].household_id
       const fs = filters(url).filter((f) => f.k !== 'on_conflict')
@@ -484,7 +485,7 @@ http.createServer((req, res) => {
       if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
-    if (url.pathname === '/__state') return send(res, 200, { photos: [...photos.keys()], foods, mealLogs, waterLogs, mealPrep, menuSlots, groceryExtras, groceryTicks, activities, connect4Games, mancalaGames, pigGames, mealMatchGames, reversiGames, dotsGames, ticTacToeGames, gomokuGames, dominoesGames, bankGames })
+    if (url.pathname === '/__state') return send(res, 200, { photos: [...photos.keys()], foods, mealLogs, waterLogs, mealPrep, menuSlots, groceryExtras, groceryTicks, activities, connect4Games, mancalaGames, pigGames, mealMatchGames, reversiGames, dotsGames, ticTacToeGames, gomokuGames, dominoesGames, bankGames, drawGames })
     if (url.pathname === '/rest/v1/rpc/create_household') {
       if (profiles[ME].household_id) return pgErr(res, 'create_household: you are already in a household')
       const id = randomUUID()

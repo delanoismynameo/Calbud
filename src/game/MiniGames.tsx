@@ -8,6 +8,7 @@ import { useTicTacToeGame } from './useTicTacToeGame'
 import { useGomokuGame } from './useGomokuGame'
 import { useDominoesGame } from './useDominoesGame'
 import { useBankGame } from './useBankGame'
+import { useDrawGame } from './useDrawGame'
 import { combinedWins } from './gameWins'
 import { GameThumbnail } from './GameThumbnail'
 import { usePartnerOnline } from './presence'
@@ -17,7 +18,7 @@ import type { Profile } from '../lib/types'
 // The combined score at the top adds the tallies of all games together; the
 // Us page card shows the same combined number.
 
-export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank'
+export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw'
 
 interface Props {
   householdId: string
@@ -38,9 +39,10 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   const { game: gomoku } = useGomokuGame(householdId)
   const { game: dominoes } = useDominoesGame(householdId)
   const { game: bank } = useBankGame(householdId)
+  const { game: draw } = useDrawGame(householdId)
   const partnerOnline = usePartnerOnline()
 
-  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots, ticTacToe, gomoku, dominoes, bank], me.id, partner.id)
+  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots, ticTacToe, gomoku, dominoes, bank, draw], me.id, partner.id)
 
   const winsLine = (wins_one: number, wins_two: number, player_one: string) => {
     // Show the tally with each name beside their own number.
@@ -59,6 +61,13 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   }
 
   const rows: { id: MiniGameId; name: string; blurb: string; wins: string | null; badge: { text: string; mine: boolean } | null }[] = [
+    {
+      id: 'draw',
+      name: 'Draw & Guess',
+      blurb: 'Draw a word with your finger, and your partner guesses it.',
+      wins: draw ? winsLine(draw.wins_one, draw.wins_two, draw.player_one) : null,
+      badge: draw ? stateBadge(draw.status, draw.turn, draw.player_one) : null,
+    },
     {
       id: 'connect4',
       name: 'Connect Four',

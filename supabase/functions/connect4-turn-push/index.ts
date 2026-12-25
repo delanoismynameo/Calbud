@@ -46,6 +46,7 @@ const GAMES: Record<string, { table: string; name: string }> = {
   gomoku: { table: 'gomoku_games', name: 'Gomoku' },
   dominoes: { table: 'dominoes_games', name: 'Dominoes' },
   bank: { table: 'bank_games', name: 'Bank' },
+  draw: { table: 'draw_games', name: 'Draw & Guess' },
 }
 
 interface GameRow {

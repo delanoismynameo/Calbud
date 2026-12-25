@@ -115,6 +115,8 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `DominoFace.tsx`: DominoFace. _The dot layout of one half of an upright tile, as cells of a 3 x 3 grid._
 - `Dominoes.tsx`: Dominoes (default)
 - `Dots.tsx`: Dots (default)
+- `Draw.tsx`: Draw (default)
+- `DrawCanvas.tsx`: DrawPad, DrawReplay. _The paper for Draw & Guess: DrawPad to draw on, DrawReplay to watch a finished drawing appear the way it was made. Both use the same square…_
 - `GameChip.tsx`: GameChip. _A small header chip button on the mini game screens: the Options ("•••") chip and the mode toggle ("vs Computer" / "With partner") look the…_
 - `GameResult.tsx`: GameResult (default). _The end-of-game screen every mini game shares: one card over the board with the result, a Play again button, and a way to peek at the final…_
 - `GameThumbnail.tsx`: GameThumbnail. _A small decorative board icon for the games hub rows: the same wood, pit, marble and die tokens the real boards use, so a thumbnail never…_
@@ -124,6 +126,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `MealMatchBoard.tsx`: MealMatchBoard (default)
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `OptionButtons.tsx`: OptionButtons. _One row of choices (board size, mode) on a game's start screen and in its Options card. Same look as the difficulty buttons._
+- `OwnWords.tsx`: OwnWords. _The household's own words for Draw & Guess: add one, or tap one to remove it. Both players share the list._
 - `Pig.tsx`: Pig (default). _Pig against the other person in your household (or against the computer), sharing one row in Supabase like Connect Four and Mancala, with…_
 - `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
 - `Reversi.tsx`: Reversi (default)
@@ -147,6 +150,9 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `dotsApi.ts`: fetchDotsGame, saveDotsGame; types: DotsGame. _One shared Dots and Boxes row per household, exactly like reversi_games: both players read and update the same row. The lines and boxes are…_
 - `dotsComputer.ts` (tested): computerDotsLine. _The computer opponent for Dots and Boxes, at two levels. "Chill" grabs any square it can take and otherwise plays safe when it can spot a…_
 - `dotsRules.ts` (tested): DOTS_SIZES, DOTS_RULES, DOTS_CHOICES, lineCount, other, emptyDotsState, sizeOfDots, horizontalLine, verticalLine, linesOfBox, boxesOfLine, sidesClaimed, isLineLegal, describeLine, boxName, dotsScores, dotsBoardFull, dotsWinner, applyDotsMove, isDotsState, isDotsLastMove; types: DotsSize, DotsRules, Player, DotsValue, DotsState, DotsStatus, DotsLastMove, DotsMoveResult. _Dots and Boxes rules, kept apart from the screen so they can be tested. The board is a square of size x size boxes (4, 5 or 7 a side) drawn…_
+- `drawApi.ts`: fetchDrawGame, saveDrawGame, saveOwnWords; types: DrawGame. _One shared Draw & Guess row per household, like the other mini games. The state columns are the ones in drawRules._
+- `drawRules.ts` (tested): other, DRAW_ROUNDS, DRAW_CHOICES, QUICK_GUESS_MS, CANVAS_SIZE, PAPER, INKS, ERASER, PEN_WIDTHS, MAX_POINTS, isStroke, pointCount, firstPoints, normalizeGuess, isRightGuess, isCloseGuess, cleanOwnWord, maxHints, maskWord, emptyDrawState, sendDrawing, openDrawing, quickMsLeft, takeHint, makeGuess, giveUpGuessing, isWords, isDrawState; types: Player, Stroke, DrawPhase, DrawStatus, DrawResult, DrawState. _Draw & Guess, kept apart from the screen so it can be tested. One player picks a word and draws it; the other watches the drawing and…_
+- `drawWords.ts`: WORD_PACKS, PACK_CHOICES, OWN_WORD_LEVEL, MIN_OWN_WORDS, MAX_OWN_WORDS, MAX_WORD_LENGTH, dealWords; types: WordLevel, WordPack, PackChoice, WordChoice. _The words for Draw & Guess, by pack and by how hard they are to draw. A word is worth its level in points: easy 1, medium 2, hard 3._
 - `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
 - `gameOptions.ts`: readOptions, useGameOptions, optionsHint; types: OptionsOf. _The board and mode this device starts new games with, remembered under each game's own key. `choices` lists every allowed value per option;…_
 - `gameOutcome.ts` (tested): tallyLine, gameOutcome; types: GameOutcome. _Maps a finished game to the shared end-of-game screen. Connect Four and Mancala keep their own status words…_
@@ -180,6 +186,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 - `useDominoesGame.ts`: useDominoesGame. _The household's shared Dominoes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
 - `useDotsGame.ts`: useDotsGame. _The household's shared Dots and Boxes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name:…_
+- `useDrawGame.ts`: useDrawGame. _The household's shared Draw & Guess game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
 - `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useGomokuGame.ts`: useGomokuGame. _The household's shared Gomoku game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
 - `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
@@ -334,3 +341,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261221000000_reversi.sql`
 - `20261224000000_four_mini_games.sql`
 - `20261225000000_pig_modes_and_bank.sql`
+- `20261225100000_draw_and_guess.sql`

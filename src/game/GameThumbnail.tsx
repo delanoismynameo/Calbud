@@ -6,7 +6,7 @@ import { DominoFace } from './DominoFace'
 // marble and die tokens the real boards use, so a thumbnail never drifts
 // from the game it stands for. Purely visual (aria-hidden), no text, no
 // interaction — the row button itself carries the accessible name.
-export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' }) {
+export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw' }) {
   if (game === 'dots') {
     // The wooden panel with a dark inset holding a tiny dot grid: one square
     // already taken and one line drawn, like a game in its first minutes.
@@ -71,6 +71,14 @@ export function GameThumbnail({ game }: { game: 'connect4' | 'mancala' | 'pig' |
             {i === 5 && <span className="w-full h-full rounded-full c4-disc" style={{ backgroundColor: '#fdf6ec' }} />}
           </span>
         ))}
+      </span>
+    )
+  }
+  if (game === 'draw') {
+    // A sheet of paper with a pencil on it.
+    return (
+      <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl c4-board p-1.5">
+        <span className="flex h-full w-full items-center justify-center rounded-md bg-pig-die text-lg leading-none">✏️</span>
       </span>
     )
   }

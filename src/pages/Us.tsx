@@ -21,6 +21,7 @@ import TicTacToe from '../game/TicTacToe'
 import Gomoku from '../game/Gomoku'
 import Dominoes from '../game/Dominoes'
 import Bank from '../game/Bank'
+import Draw from '../game/Draw'
 import MiniGames from '../game/MiniGames'
 import { PresenceProvider } from '../game/presence'
 import { useConnect4Game } from '../game/useConnect4Game'
@@ -33,6 +34,7 @@ import { useTicTacToeGame } from '../game/useTicTacToeGame'
 import { useGomokuGame } from '../game/useGomokuGame'
 import { useDominoesGame } from '../game/useDominoesGame'
 import { useBankGame } from '../game/useBankGame'
+import { useDrawGame } from '../game/useDrawGame'
 import { combinedWins } from '../game/gameWins'
 import { useCanInstall } from '../pwa/installPromptInstance'
 import { installHint, installText } from '../pwa/install'
@@ -40,15 +42,15 @@ import { installPrompt } from '../pwa/installPromptInstance'
 import ThemeToggle from '../ui/ThemeToggle'
 
 export default function Us() {
-  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | null>(null)
+  const [viewing, setViewing] = useState<'me' | 'partner' | 'minigames' | 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw' | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
-  // The push deep link (#/us?game=connect4|mancala|pig|meal-match|reversi|dots|tic-tac-toe|gomoku|dominoes|bank|hub) opens that screen
+  // The push deep link (#/us?game=connect4|mancala|pig|meal-match|reversi|dots|tic-tac-toe|gomoku|dominoes|bank|draw|hub) opens that screen
   // right away. The param is dropped at once, so the same link works again
   // and the address stays clean.
   useEffect(() => {
     const wanted = new URLSearchParams(location.search).get('game')
-    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'meal-match' && wanted !== 'reversi' && wanted !== 'dots' && wanted !== 'tic-tac-toe' && wanted !== 'gomoku' && wanted !== 'dominoes' && wanted !== 'bank' && wanted !== 'hub') return
+    if (wanted !== 'connect4' && wanted !== 'mancala' && wanted !== 'pig' && wanted !== 'meal-match' && wanted !== 'reversi' && wanted !== 'dots' && wanted !== 'tic-tac-toe' && wanted !== 'gomoku' && wanted !== 'dominoes' && wanted !== 'bank' && wanted !== 'draw' && wanted !== 'hub') return
     setViewing(wanted === 'hub' ? 'minigames' : wanted)
     navigate('/us', { replace: true })
   }, [location.search, navigate])
@@ -64,7 +66,8 @@ export default function Us() {
   const { game: gomokuGame } = useGomokuGame(household?.id)
   const { game: dominoesGame } = useDominoesGame(household?.id)
   const { game: bankGame } = useBankGame(household?.id)
-  const totalWins = combinedWins([c4Game, mancalaGame, pigGame, mealMatchGame, reversiGame, dotsGame, ticTacToeGame, gomokuGame, dominoesGame, bankGame], profile?.id, partner?.id)
+  const { game: drawGame } = useDrawGame(household?.id)
+  const totalWins = combinedWins([c4Game, mancalaGame, pigGame, mealMatchGame, reversiGame, dotsGame, ticTacToeGame, gomokuGame, dominoesGame, bankGame, drawGame], profile?.id, partner?.id)
 
   const canInstall = useCanInstall()
 
@@ -162,6 +165,14 @@ export default function Us() {
     return (
       <PresenceProvider householdId={household.id} me={profile} partner={partner}>
         <Bank householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
+      </PresenceProvider>
+    )
+  }
+
+  if (viewing === 'draw' && household && partner && profile) {
+    return (
+      <PresenceProvider householdId={household.id} me={profile} partner={partner}>
+        <Draw householdId={household.id} me={profile} partner={partner} onBack={() => setViewing('minigames')} />
       </PresenceProvider>
     )
   }
