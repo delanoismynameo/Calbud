@@ -474,7 +474,8 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, `new row violates row-level security policy for table "${url.pathname.split('/').pop()}"`, 403)
           const existing = newerGames.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          // Like the real tables: updated_at is what the app sends.
+          if (existing) Object.assign(existing, row)
           else newerGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -482,7 +483,7 @@ http.createServer((req, res) => {
       }
       const hit = newerGames.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     if (url.pathname === '/__state') return send(res, 200, { photos: [...photos.keys()], foods, mealLogs, waterLogs, mealPrep, menuSlots, groceryExtras, groceryTicks, activities, connect4Games, mancalaGames, pigGames, mealMatchGames, reversiGames, dotsGames, ticTacToeGames, gomokuGames, dominoesGames, bankGames, drawGames })

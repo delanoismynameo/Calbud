@@ -1,5 +1,5 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
-import { CANVAS_SIZE, ERASER, firstPoints, INKS, PAPER, PEN_WIDTHS, pointCount, type Stroke } from './drawRules'
+import { CANVAS_SIZE, ERASER, INKS, PAPER, PEN_WIDTHS, pointCount, type Stroke } from './drawRules'
 
 // The paper for Draw & Guess: DrawPad to draw on, DrawReplay to watch a
 // finished drawing appear the way it was made. Both use the same square of
@@ -11,8 +11,9 @@ const MIN_STEP = 5
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// Draws one stroke from point index `from` on. A single point is a dot.
-function paintStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, from = 0) {
+// Draws one stroke from point index `from` up to `to`. A single point
+// is a dot: a hair longer than nothing, as a line of no length isn't drawn.
+function paintStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, from = 0, to = stroke.points.length / 2) {
   const { points } = stroke
   ctx.strokeStyle = stroke.ink === ERASER ? PAPER : INKS[stroke.ink].color
   ctx.lineWidth = PEN_WIDTHS[stroke.width]
@@ -20,8 +21,8 @@ function paintStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, from = 0) {
   ctx.lineJoin = 'round'
   ctx.beginPath()
   ctx.moveTo(points[from * 2], points[from * 2 + 1])
-  if (points.length / 2 - from === 1) ctx.lineTo(points[from * 2], points[from * 2 + 1])
-  for (let i = from + 1; i < points.length / 2; i++) ctx.lineTo(points[i * 2], points[i * 2 + 1])
+  if (to - from === 1) ctx.lineTo(points[from * 2] + 0.01, points[from * 2 + 1])
+  for (let i = from + 1; i < to; i++) ctx.lineTo(points[i * 2], points[i * 2 + 1])
   ctx.stroke()
 }
 
@@ -107,30 +108,47 @@ export function DrawPad({ strokes, ink, width, room, onStroke }: PadProps) {
 }
 
 // Watches the drawing appear stroke by stroke, in two to eight seconds. A
-// new `run` plays it again; run 0 shows it finished right away.
+// new `run` plays it again; run 0 shows it finished right away. A refetch of
+// the same drawing keeps the same `strokes`, so it doesn't start over.
 export function DrawReplay({ strokes, run, label }: { strokes: Stroke[]; run: number; label: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  // The row is fetched again now and then: the same drawing must not restart.
-  const drawing = JSON.stringify(strokes)
 
   useEffect(() => {
-    const shown: Stroke[] = JSON.parse(drawing)
-    const total = pointCount(shown)
-    if (run === 0 || reducedMotion()) {
-      paint(canvasRef.current, shown)
+    const ctx = canvasRef.current?.getContext('2d')
+    if (run === 0 || reducedMotion() || !ctx) {
+      paint(canvasRef.current, strokes)
       return
     }
+    paint(canvasRef.current, [])
+    const total = pointCount(strokes)
     const duration = Math.min(8000, Math.max(2000, total * 12))
     const startedAt = performance.now()
     let frame = 0
+    // Each frame adds only the new points: `done` of them are on the paper,
+    // the last ones in stroke `at`, which has `inStroke`.
+    let done = 0
+    let at = 0
+    let inStroke = 0
     const step = (now: number) => {
       const part = Math.min(1, Math.max(0, (now - startedAt) / duration))
-      paint(canvasRef.current, firstPoints(shown, total * part))
+      const target = Math.floor(total * part)
+      while (done < target) {
+        const stroke = strokes[at]
+        const size = stroke.points.length / 2
+        const to = Math.min(size, inStroke + target - done)
+        paintStroke(ctx, stroke, Math.max(0, inStroke - 1), to)
+        done += to - inStroke
+        inStroke = to
+        if (inStroke === size) {
+          at++
+          inStroke = 0
+        }
+      }
       if (part < 1) frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
     return () => { cancelAnimationFrame(frame) }
-  }, [drawing, run])
+  }, [strokes, run])
 
   return <canvas ref={canvasRef} width={CANVAS_SIZE} height={CANVAS_SIZE} role="img" aria-label={label} className={CANVAS_CLASS} />
 }

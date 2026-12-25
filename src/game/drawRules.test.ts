@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  cleanOwnWord, emptyDrawState, firstPoints, giveUpGuessing, isCloseGuess, isDrawState, isRightGuess, isStroke, makeGuess,
+  cleanOwnWord, emptyDrawState, giveUpGuessing, guessWorth, isCloseGuess, isDrawState, isRightGuess, isStroke, makeGuess,
   maskWord, maxHints, openDrawing, pointCount, QUICK_GUESS_MS, quickMsLeft, sendDrawing, takeHint, type DrawState, type Stroke,
 } from './drawRules'
 import { dealWords, MAX_WORD_LENGTH, PACK_CHOICES, WORD_PACKS } from './drawWords'
@@ -87,11 +87,8 @@ describe('guesses', () => {
 })
 
 describe('the drawing', () => {
-  it('replays point by point', () => {
+  it('counts its points', () => {
     expect(pointCount([line, dot])).toBe(4)
-    expect(firstPoints([line, dot], 0)).toEqual([])
-    expect(firstPoints([line, dot], 2)).toEqual([{ ...line, points: [0, 0, 10, 10] }])
-    expect(firstPoints([line, dot], 4)).toEqual([line, dot])
   })
 
   it('rejects broken strokes', () => {
@@ -110,17 +107,18 @@ describe('a round', () => {
     expect(sendDrawing(guessing(), 'cat', 1, [line])).toBeNull()
   })
 
-  it('a quick guess gives both the level, and the guesser one more', () => {
+  it('a guess gives the drawer the level, and a quick guesser 3', () => {
     const done = makeGuess(guessing('house', 2), 'House', T0 + 5000)!
     expect(done).toMatchObject({ scores: [2, 3], phase: 'draw', turn: 1, drawn: 1, word: null, status: 'playing' })
     expect(done.last_result).toEqual({ drawer: 0, word: 'house', guessed: true, drawerPoints: 2, guesserPoints: 3, quick: true })
   })
 
-  it('a slow guess has no bonus, and hints cost a point each but never the last one', () => {
+  it('a slow guess and each hint cost the guesser a point, but never the last one', () => {
     const late = T0 + QUICK_GUESS_MS
     expect(quickMsLeft(guessing(), late)).toBe(0)
-    expect(makeGuess(guessing('house', 3), 'house', late)!.scores).toEqual([3, 3])
-    expect(makeGuess(takeHint(guessing('house', 3))!, 'house', late)!.scores).toEqual([3, 2])
+    expect(makeGuess(guessing('house', 3), 'house', late)!.scores).toEqual([3, 2])
+    expect(makeGuess(takeHint(guessing('house', 3))!, 'house', late)!.scores).toEqual([3, 1])
+    expect(guessWorth(takeHint(guessing('house', 1))!, T0)).toBe(2)
     const hinted = takeHint(takeHint(guessing('house', 1))!)!
     expect(makeGuess(hinted, 'house', late)!.scores).toEqual([1, 1])
     expect(takeHint(hinted)).toBeNull()
@@ -130,7 +128,7 @@ describe('a round', () => {
     const wrong = makeGuess(guessing(), 'castle', T0)!
     expect(wrong).toMatchObject({ guesses: ['castle'], phase: 'guess', turn: 1 })
     expect(makeGuess(wrong, 'Castle ', T0)).toBeNull()
-    expect(giveUpGuessing(wrong)).toMatchObject({ scores: [0, 0], turn: 1, phase: 'draw', last_result: { guessed: false, word: 'house' } })
+    expect(giveUpGuessing(wrong, T0)).toMatchObject({ scores: [0, 0], turn: 1, phase: 'draw', last_result: { guessed: false, word: 'house' } })
   })
 
   it('opening the drawing again does not restart the clock', () => {
@@ -144,17 +142,17 @@ describe('a round', () => {
       drawers.push(state.turn)
       state = sendDrawing(state, `word${drawers.length}`, 1, [line])!
       // Only player one ever guesses right, and quickly.
-      state = state.turn === 0 ? makeGuess(openDrawing(state, T0)!, state.word!, T0)! : giveUpGuessing(state)!
+      state = state.turn === 0 ? makeGuess(openDrawing(state, T0)!, state.word!, T0)! : giveUpGuessing(state, T0)!
       expect(isDrawState(JSON.parse(JSON.stringify(state)))).toBe(true)
     }
     expect(drawers).toEqual([1, 0, 1, 0])
-    expect(state).toMatchObject({ scores: [4, 2], winner: 0, drawn: 4 })
+    expect(state).toMatchObject({ scores: [6, 2], winner: 0, drawn: 4 })
     expect(sendDrawing(state, 'more', 1, [line])).toBeNull()
   })
 
   it('equal scores are a draw', () => {
     let state = emptyDrawState(2, 0)
-    while (state.status === 'playing') state = giveUpGuessing(sendDrawing(state, 'house', 1, [line])!)!
+    while (state.status === 'playing') state = giveUpGuessing(sendDrawing(state, 'house', 1, [line])!, T0)!
     expect(state.winner).toBeNull()
   })
 

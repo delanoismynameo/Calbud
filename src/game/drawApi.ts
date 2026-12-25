@@ -28,13 +28,42 @@ export async function fetchDrawGame(householdId: string): Promise<DrawGame | nul
   return data
 }
 
-// Moves leave custom_words out: either player may add words at any time, and
-// a move saved from an older copy of the row must not undo that.
-export async function saveDrawGame({ custom_words: _words, ...game }: DrawGame): Promise<void> {
-  const { error } = await supabase
+// When the row last changed, without downloading the drawing.
+export async function fetchDrawStamp(householdId: string): Promise<string | null> {
+  const { data, error } = await supabase
     .from('draw_games')
-    .upsert(game, { onConflict: 'household_id' })
+    .select('updated_at')
+    .eq('household_id', householdId)
+    .maybeSingle()
   if (error) throw new Error(error.message)
+  return data?.updated_at ?? null
+}
+
+// The columns a move changed, so a guess or a hint doesn't upload the drawing
+// again. custom_words is left out: either player may add words at any time,
+// and a move made from an older copy of the row must not undo that.
+export function changedColumns(before: DrawGame, { custom_words: _words, ...after }: DrawGame): Partial<DrawGame> {
+  const old: Record<string, unknown> = { ...before }
+  return Object.fromEntries(Object.entries(after).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(old[key])))
+}
+
+// Saves a move made on the row `before`, or the first game when there is no
+// usable row. If the row has changed since, nothing is saved and this throws.
+export async function saveDrawGame(before: DrawGame | null, next: DrawGame): Promise<void> {
+  if (!before) {
+    const { custom_words: _words, ...game } = next
+    const { error } = await supabase.from('draw_games').upsert(game, { onConflict: 'household_id' })
+    if (error) throw new Error(error.message)
+    return
+  }
+  const { data, error } = await supabase
+    .from('draw_games')
+    .update(changedColumns(before, next))
+    .eq('household_id', before.household_id)
+    .eq('updated_at', before.updated_at)
+    .select('household_id')
+  if (error) throw new Error(error.message)
+  if (data.length === 0) throw new Error('The game has moved on')
 }
 
 export async function saveOwnWords(householdId: string, words: string[]): Promise<void> {

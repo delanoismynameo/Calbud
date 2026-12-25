@@ -7,16 +7,18 @@ import { MAX_WORD_LENGTH, type WordLevel } from './drawWords'
 // After guessing it is the guesser's turn to draw, so the turn stays with
 // them. Each player draws `rounds` times, then the higher score wins.
 //
-// A guessed word gives the drawer its level in points (1 to 3), so drawing
-// well pays. The guesser gets the same, one more for a quick guess and one
-// less per hint, but never less than 1. Giving up scores nothing.
+// Each side earns points for its own part. The drawer gets the word's level
+// (1 to 3) once it is guessed, so a harder word pays more if the drawing is
+// good enough. The guesser gets 3, one less after QUICK_GUESS_MS and one less
+// per hint, but never less than 1. Giving up scores nothing for either.
 
 export type Player = 0 | 1
 export const other = (player: Player): Player => (player === 0 ? 1 : 0)
 
 export const DRAW_ROUNDS = [3, 2, 5] as const
 export const DRAW_CHOICES = { rounds: DRAW_ROUNDS }
-export const QUICK_GUESS_MS = 45_000
+export const QUICK_GUESS_MS = 30_000
+export const GUESS_POINTS = 3
 const USED_WORDS_KEPT = 80
 
 // ---- The drawing ----
@@ -59,18 +61,6 @@ export function isStroke(value: unknown): value is Stroke {
 }
 
 export const pointCount = (strokes: Stroke[]): number => strokes.reduce((sum, stroke) => sum + stroke.points.length / 2, 0)
-
-// The first `count` points of a drawing, for replaying it bit by bit.
-export function firstPoints(strokes: Stroke[], count: number): Stroke[] {
-  const shown: Stroke[] = []
-  let left = Math.floor(count)
-  for (const stroke of strokes) {
-    if (left <= 0) break
-    shown.push({ ...stroke, points: stroke.points.slice(0, left * 2) })
-    left -= stroke.points.length / 2
-  }
-  return shown
-}
 
 // ---- Words and guesses ----
 
@@ -134,7 +124,7 @@ export interface DrawResult {
   guessed: boolean
   drawerPoints: number
   guesserPoints: number
-  // True when the quick guess point was earned.
+  // True when the guess came before the clock ran out.
   quick: boolean
 }
 
@@ -189,7 +179,7 @@ export function sendDrawing(state: DrawState, word: string, level: WordLevel, st
 const isGuessing = (state: DrawState): state is DrawState & { word: string; level: WordLevel } =>
   state.status === 'playing' && state.phase === 'guess' && state.word !== null && state.level !== null
 
-// Opening the drawing starts the clock for the quick guess, once.
+// Opening the drawing starts the clock, once.
 export function openDrawing(state: DrawState, now: number): DrawState | null {
   if (!isGuessing(state) || state.guess_started_at !== null) return null
   return { ...state, guess_started_at: new Date(now).toISOString() }
@@ -200,16 +190,21 @@ export function quickMsLeft(state: DrawState, now: number): number {
   return Math.max(0, QUICK_GUESS_MS - (now - Date.parse(state.guess_started_at)))
 }
 
+// What a right guess would earn the guesser at this moment.
+export function guessWorth(state: DrawState, now: number): number {
+  return Math.max(1, GUESS_POINTS - (quickMsLeft(state, now) > 0 ? 0 : 1) - state.hints)
+}
+
 export function takeHint(state: DrawState): DrawState | null {
   if (!isGuessing(state) || state.hints >= maxHints(state.word)) return null
   return { ...state, hints: state.hints + 1 }
 }
 
-function endDrawing(state: DrawState & { word: string; level: WordLevel }, guessed: boolean, quick: boolean): DrawState {
+function endDrawing(state: DrawState & { word: string; level: WordLevel }, guessed: boolean, now: number): DrawState {
   const guesser = state.turn
   const drawer = other(guesser)
   const drawerPoints = guessed ? state.level : 0
-  const guesserPoints = guessed ? Math.max(1, state.level + (quick ? 1 : 0) - state.hints) : 0
+  const guesserPoints = guessed ? guessWorth(state, now) : 0
   const scores: [number, number] = [state.scores[0], state.scores[1]]
   scores[drawer] += drawerPoints
   scores[guesser] += guesserPoints
@@ -224,7 +219,7 @@ function endDrawing(state: DrawState & { word: string; level: WordLevel }, guess
     scores,
     status: finished ? 'finished' : 'playing',
     winner: !finished || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1,
-    last_result: { drawer, word: state.word, guessed, drawerPoints, guesserPoints, quick: guessed && quick },
+    last_result: { drawer, word: state.word, guessed, drawerPoints, guesserPoints, quick: guessed && quickMsLeft(state, now) > 0 },
   }
 }
 
@@ -233,13 +228,13 @@ function endDrawing(state: DrawState & { word: string; level: WordLevel }, guess
 export function makeGuess(state: DrawState, text: string, now: number): DrawState | null {
   const guess = text.trim().slice(0, MAX_WORD_LENGTH * 2)
   if (!isGuessing(state) || normalizeGuess(guess) === '') return null
-  if (isRightGuess(state.word, guess)) return endDrawing(state, true, quickMsLeft(state, now) > 0)
+  if (isRightGuess(state.word, guess)) return endDrawing(state, true, now)
   if (state.guesses.some((made) => normalizeGuess(made) === normalizeGuess(guess))) return null
   return { ...state, guesses: [...state.guesses, guess] }
 }
 
-export function giveUpGuessing(state: DrawState): DrawState | null {
-  return isGuessing(state) ? endDrawing(state, false, false) : null
+export function giveUpGuessing(state: DrawState, now: number): DrawState | null {
+  return isGuessing(state) ? endDrawing(state, false, now) : null
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0

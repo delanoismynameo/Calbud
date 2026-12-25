@@ -1,5 +1,5 @@
 // The words for Draw & Guess, by pack and by how hard they are to draw. A
-// word is worth its level in points: easy 1, medium 2, hard 3.
+// word is worth its level in points to the drawer: easy 1, medium 2, hard 3.
 
 export type WordLevel = 1 | 2 | 3
 export type WordPack = 'things' | 'food' | 'animals' | 'movies' | 'doing'

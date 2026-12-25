@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { queryClient } from '../lib/queryClient'
 import type { Profile } from '../lib/types'
 import {
-  DRAW_CHOICES, emptyDrawState, ERASER, giveUpGuessing, INKS, isCloseGuess, isDrawState, isStroke, isWords, makeGuess, maskWord, MAX_POINTS,
-  maxHints, openDrawing, other, PEN_WIDTHS, pointCount, quickMsLeft, sendDrawing, takeHint, type DrawState, type Player, type Stroke,
+  DRAW_CHOICES, emptyDrawState, ERASER, giveUpGuessing, GUESS_POINTS, guessWorth, INKS, isCloseGuess, isDrawState, isStroke, isWords, makeGuess, maskWord, MAX_POINTS,
+  maxHints, openDrawing, other, PEN_WIDTHS, pointCount, QUICK_GUESS_MS, quickMsLeft, sendDrawing, takeHint, type DrawState, type Player, type Stroke,
 } from './drawRules'
 import { dealWords, MIN_OWN_WORDS, PACK_CHOICES, type PackChoice, type WordChoice } from './drawWords'
-import { saveDrawGame, saveOwnWords, type DrawGame } from './drawApi'
+import { saveOwnWords, type DrawGame } from './drawApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
-import { useDrawGame } from './useDrawGame'
+import { playDrawMove, useDrawCatchUp, useDrawGame } from './useDrawGame'
 import { unlockAudio, playDropThud, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -39,6 +39,7 @@ const PACK_LABELS: Record<PackChoice, string> = {
 const LEVEL_LABELS = { 1: 'Easy', 2: 'Medium', 3: 'Hard' } as const
 const WIDTH_NAMES = ['Thin', 'Medium', 'Thick'] as const
 
+const QUICK_SECONDS = QUICK_GUESS_MS / 1000
 const pts = (n: number) => `${n} ${n === 1 ? 'pt' : 'pts'}`
 
 // The drawing in progress, kept on this phone so a reload or a look at
@@ -75,9 +76,9 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const { game: row, loading, error } = useDrawGame(householdId)
   // A malformed row counts as "no game", so the start screen offers a fresh
   // one instead of crashing.
-  const game = row !== null && isDrawState(row) ? row : null
+  const game = useMemo(() => (row !== null && isDrawState(row) ? row : null), [row])
   const queryKey = ['draw', householdId]
-  const { busy, setBusy, saveError, persist } = useGameSave<DrawGame>(queryKey, saveDrawGame)
+  const { busy, setBusy, saveError, persist } = useGameSave<DrawGame>(queryKey, playDrawMove)
   const [wordsError, setWordsError] = useState<string | null>(null)
   const [showOptions, setShowOptions] = useState(false)
   const [options, setOptions] = useGameOptions(OPTIONS_KEY, DRAW_CHOICES)
@@ -92,7 +93,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const [givingUp, setGivingUp] = useState(false)
   // Counts the replays started here; 0 shows the drawing finished.
   const [run, setRun] = useState(0)
-  // Ticks while the quick guess point is still to be had.
+  // Ticks while the clock for a quick guess runs.
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const myPlayer: Player = game && game.player_one !== me.id ? 1 : 0
@@ -100,6 +101,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const myTurn = !!game && playing && game.turn === myPlayer
   const drawing = myTurn && game.phase === 'draw'
   const guessing = myTurn && game.phase === 'guess'
+  useDrawCatchUp(householdId, !!game && !myTurn)
   const opened = !!game && game.guess_started_at !== null
   const ownWords = isWords(row?.custom_words) ? row.custom_words : []
 
@@ -110,23 +112,12 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
 
   const quickLeft = game && guessing && opened ? quickMsLeft(game, nowMs) : 0
   const ticking = quickLeft > 0
+  const worth = game ? guessWorth(game, nowMs) : 0
   useEffect(() => {
     if (!ticking) return
     const id = window.setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => { window.clearInterval(id) }
   }, [ticking])
-
-  // A game that just ended nudges the partner's phone once per finish; the
-  // edge function derives the actual result from the row.
-  const prevStatusRef = useRef<string | null>(null)
-  useEffect(() => {
-    const status = game?.status ?? null
-    const prev = prevStatusRef.current
-    prevStatusRef.current = status
-    if (prev === 'playing' && status === 'finished') {
-      void notifyGameOverPush(householdId, session?.access_token, 'draw')
-    }
-  }, [game?.status])
 
   const storeDraft = (next: Draft | null) => {
     setDraft(next)
@@ -137,10 +128,14 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const land = async (state: DrawState | null, failMessage = 'Could not save that. Try again.'): Promise<boolean> => {
     if (!game || !state || busy) return false
     const won = (player: Player) => (state.status === 'finished' && state.winner === player ? 1 : 0)
-    return persist(
+    const saved = await persist(
       { ...game, ...state, wins_one: game.wins_one + won(0), wins_two: game.wins_two + won(1), updated_at: new Date().toISOString() },
       failMessage,
     )
+    // Sent once, by the phone that ended the game, and only after the save:
+    // the edge function reads the result from the row.
+    if (saved && state.status === 'finished') void notifyGameOverPush(householdId, session?.access_token, 'draw')
+    return saved
   }
 
   // ---- Drawing ----
@@ -164,10 +159,10 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
     if (!game || !activeDraft?.picked || busy) return
     unlockAudio()
     const { word, level } = activeDraft.picked
+    setRun(0)
     const saved = await land(sendDrawing(game, word, level, activeDraft.strokes), 'Could not send the drawing. It is still here, try again.')
     if (!saved) return
     storeDraft(null)
-    setRun(0)
     if (isC4SoundEnabled()) playDropThud()
     void notifyTurnPush(householdId, session?.access_token, 'draw')
   }
@@ -177,37 +172,35 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const watch = async () => {
     if (!game) return
     unlockAudio()
-    if (!opened) {
-      const now = Date.now()
-      setNowMs(now)
-      if (!(await land(openDrawing(game, now)))) return
-    }
     setRun((n) => n + 1)
+    if (opened) return
+    const now = Date.now()
+    setNowMs(now)
+    await land(openDrawing(game, now))
   }
 
   const submitGuess = async () => {
     if (!game || busy) return
     const next = makeGuess(game, guess, Date.now())
-    if (!next) {
-      setGuess('')
-      return
-    }
-    if (!(await land(next, 'Could not send that guess. Try again.'))) return
     setGuess('')
-    if (next.phase === 'draw') {
+    if (!next) return
+    const right = next.phase === 'draw'
+    if (right) {
       setRun(0)
       setGivingUp(false)
-      if (isC4SoundEnabled()) playSeedTick()
     }
+    if (!(await land(next, 'Could not send that guess. Try again.'))) {
+      setGuess(guess)
+      return
+    }
+    if (right && isC4SoundEnabled()) playSeedTick()
   }
 
   const giveUp = async () => {
     if (!game) return
-    if (await land(giveUpGuessing(game))) {
-      setGivingUp(false)
-      setGuess('')
-      setRun(0)
-    }
+    setGivingUp(false)
+    setRun(0)
+    if (await land(giveUpGuessing(game, Date.now()))) setGuess('')
   }
 
   // ---- The game ----
@@ -310,7 +303,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
 
   const last = game?.last_result ?? null
   const lastLine = last && (last.guessed
-    ? `${nameOf(other(last.drawer))} guessed “${last.word}”${last.quick ? ' quickly' : ''}: ${pts(last.guesserPoints)}, and ${pts(last.drawerPoints)} for ${nameOf(last.drawer)}'s drawing`
+    ? `${nameOf(other(last.drawer))} guessed “${last.word}”${last.quick ? ' quickly' : ''}: +${pts(last.guesserPoints)}. ${nameOf(last.drawer)} drew it: +${pts(last.drawerPoints)}.`
     : `Nobody guessed “${last.word}”. No points this time.`)
 
   const lastDrawing = game && last && game.strokes.length > 0 && (
@@ -342,9 +335,8 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
             Draw a word, and {partner.display_name} guesses it. You don't have to be online at the same time.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-left text-xs text-muted">
-            <li>Pick one of three words. Harder ones are worth more, 1 to 3 points.</li>
-            <li>When it's guessed, you both get those points.</li>
-            <li>A guess within 45 seconds earns 1 extra. Each hint costs 1.</li>
+            <li>Drawing: an easy word earns you 1 point, medium 2, hard 3, but only if it's guessed.</li>
+            <li>Guessing: {GUESS_POINTS} points. 1 less after {QUICK_SECONDS} seconds, 1 less per hint, but always at least 1.</li>
             <li>Then the guesser draws. Most points at the end wins.</li>
           </ul>
           {roundsPicker}
@@ -526,9 +518,9 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
               <div className="space-y-3 rounded-2xl bg-card p-4 text-center">
                 <p aria-hidden="true" className="text-4xl leading-none">🎨</p>
                 <p className="text-sm font-semibold text-ink">
-                  {partner.display_name} drew something {game.level === 1 ? 'easy' : game.level === 2 ? 'medium' : 'hard'}, worth {pts(game.level ?? 1)}.
+                  {partner.display_name} drew something {game.level === 1 ? 'easy' : game.level === 2 ? 'medium' : 'hard'}.
                 </p>
-                <p className="text-xs text-muted">Guess it within 45 seconds for 1 extra. The clock starts when you open it.</p>
+                <p className="text-xs text-muted">Guess it for {GUESS_POINTS} points. 1 less after {QUICK_SECONDS} seconds, 1 less per hint. The clock starts when you open it.</p>
                 <button
                   type="button"
                   disabled={busy}
@@ -556,7 +548,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
                     {lastGuess !== undefined
                       ? isCloseGuess(game.word, lastGuess) ? `“${lastGuess}” is so close!` : `Not “${lastGuess}”`
                       : 'What is it?'}
-                    {ticking && <span className="tabular-nums" aria-hidden="true"> · +1 for {Math.ceil(quickLeft / 1000)}s</span>}
+                    <span className="tabular-nums" aria-hidden="true"> · {pts(worth)}{ticking && worth > 1 ? ` for ${Math.ceil(quickLeft / 1000)}s` : ''}</span>
                   </p>
                 </div>
                 <form
@@ -595,7 +587,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
                     disabled={busy || game.hints >= maxHints(game.word)}
                     onClick={() => { void land(takeHint(game)) }}
                     className="px-2 py-2 bg-card text-ink border border-line rounded-2xl text-sm font-bold shadow-card disabled:opacity-60">
-                    Hint (−1)
+                    {worth > 1 ? 'Hint (−1)' : 'Hint'}
                   </button>
                   <button
                     type="button"
