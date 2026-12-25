@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { applyMancalaMove, emptyMancalaBoard, MANCALA_SLOTS, mancalaConfig, mancalaScores, mancalaSowPath, other, pitsOf, sizeOfBoard, sizeOfGameRow, sideEmpty, storeOf, storeSlotsOf, slotsForSize, opponentStoreOf, SUPER_MANCALA_SLOTS, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player } from './mancalaRules'
+import { applyMancalaMove, emptyMancalaBoard, isMancalaBoard, mancalaConfig, mancalaScores, mancalaSowPath, other, pitsOf, sizeOfBoard, sizeOfGameRow, sideEmpty, storeOf, storeSlotsOf, slotsForSize, opponentStoreOf, SUPER_MANCALA_SLOTS, type LastMove, type MancalaBoard, type MancalaStatus, type MoveOutcome, type Player, zigzagColumnsFor } from './mancalaRules'
 import { BoardSizePicker } from './BoardSizePicker'
 import { isBoardSize, isZigzagSize, loadBoardSize, saveBoardSize, type BoardSize } from './boardSize'
 import { computerPit } from './mancalaComputer'
@@ -86,14 +86,9 @@ interface MancalaView {
   timer: GameTimer | null
 }
 
-const isBoard = (value: unknown): value is MancalaBoard =>
-  Array.isArray(value) &&
-  (value.length === MANCALA_SLOTS || value.length === SUPER_MANCALA_SLOTS) &&
-  value.every((n) => Number.isInteger(n) && n >= 0 && n <= 48)
-
 const isLocalMancala = (value: unknown): value is LocalMancala =>
   isRecord(value) &&
-  isBoard(value.board) &&
+  isMancalaBoard(value.board) &&
   (value.size === undefined || isBoardSize(value.size)) &&
   (value.turn === 0 || value.turn === 1) &&
   (value.status === 'playing' || value.status === 'finished' || value.status === 'timeout') &&
@@ -950,8 +945,9 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
               {isZigzag ? (
                 // The zigzag board stands up too: four pit columns and exactly
                 // two stores — the partner's bar on top, mine on the bottom.
-                // A sow out of columns 1 and 3 runs down its column into the
-                // bottom bar; a sow out of columns 2 and 4 runs up into the
+                // Player two's board is turned, so on both phones a sow out of
+                // the 1st and 3rd columns (yours) runs down its column into the
+                // bottom bar; a sow out of the 2nd and 4th runs up into the
                 // top bar. Each bar shows the sum of that store's two slots;
                 // the hidden span carries the second slot's position so the
                 // sow animation can fly into it.
@@ -964,10 +960,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                     <StoreSeeds count={storeSlotsOf(view.board, other(myPlayer), view.size).reduce((n, s) => n + view.board[s], 0)} />
                   </div>
                   <div className="grid grid-cols-4 gap-1">
-                    {[0, 1, 2, 3].map((column) => {
-                      const downward = column % 2 === 0
+                    {zigzagColumnsFor(myPlayer).map((column) => {
+                      // My columns run down into my store, theirs run up into theirs.
+                      const downward = (column % 2 === 0) === (myPlayer === 0)
                       const base = column * (boardConfig.pits + 1)
-                      const myColumn = (column % 2 === 0) === (myPlayer === 0)
                       return (
                         <div key={column} className="flex flex-col gap-1">
                           <span aria-hidden="true" className="text-center text-[10px] font-bold leading-none text-white">

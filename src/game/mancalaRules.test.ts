@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyMancalaMove,
   emptyMancalaBoard,
+  isMancalaBoard,
   mancalaConfig,
   mancalaScores,
   mancalaSowPath,
@@ -14,6 +15,7 @@ import {
   storeOf,
   storeSlotsOf,
   SUPER_MANCALA_SLOTS,
+  zigzagColumnsFor,
 } from './mancalaRules'
 
 describe('board helpers', () => {
@@ -261,6 +263,28 @@ describe('super board (8 pits a side, 6 seeds)', () => {
   })
 })
 
+describe('isMancalaBoard', () => {
+  it('accepts a saved board of every size, even with all seeds in one store', () => {
+    for (const size of ['standard', 'super', 'zigzag', 'zigzagSuper'] as const) {
+      const board = emptyMancalaBoard(size)
+      expect(isMancalaBoard(board)).toBe(true)
+      const swept = board.map(() => 0)
+      swept[storeOf(board, 0, size)] = board.reduce((sum, n) => sum + n, 0)
+      expect(isMancalaBoard(swept)).toBe(true)
+      swept[storeOf(board, 0, size)] += 1
+      expect(isMancalaBoard(swept)).toBe(false)
+    }
+  })
+
+  it('rejects anything else', () => {
+    expect(isMancalaBoard(null)).toBe(false)
+    expect(isMancalaBoard([])).toBe(false)
+    expect(isMancalaBoard(Array(20).fill(4))).toBe(false)
+    expect(isMancalaBoard(Array(14).fill('4'))).toBe(false)
+    expect(isMancalaBoard(Array(14).fill(-1))).toBe(false)
+  })
+})
+
 describe('zigzag boards', () => {
   // Four columns of `pits` pits and exactly TWO stores, drawn as the top and
   // bottom bars: the ring runs column 1 (down), MY store, column 2 (up),
@@ -358,6 +382,18 @@ describe('zigzag boards', () => {
     expect(out.board[6]).toBe(1)
     expect(out.board[13]).toBe(2) // the sweep moved player two's two seeds
     expect(mancalaScores(out.board, 'zigzag')).toEqual([1, 2])
+  })
+
+  it('shows each player their own columns 1st and 3rd, in ring order', () => {
+    for (const viewer of [0, 1] as const) {
+      const columns = zigzagColumnsFor(viewer)
+      const mine = pitsOf(zigzagBoard, viewer, 'zigzag')
+      expect(columns.map((c) => mine.includes(c * 7))).toEqual([true, false, true, false])
+      // Each column is followed by the next one in sowing order.
+      columns.forEach((c, i) => expect(columns[(i + 1) % 4]).toBe((c + 1) % 4))
+    }
+    expect(zigzagColumnsFor(0)).toEqual([0, 1, 2, 3])
+    expect(zigzagColumnsFor(1)).toEqual([1, 2, 3, 0])
   })
 
   it('scores the sum of both store slots', () => {

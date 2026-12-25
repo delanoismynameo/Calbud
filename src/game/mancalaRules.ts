@@ -9,9 +9,10 @@
 // every function takes that size explicitly.
 //
 // The zigzag board has four COLUMNS of `pits` pits (6 standard, 8 super) and
-// exactly two stores, drawn as the top and bottom bars of the screen: the
-// ring runs column 1 (sown top to bottom), MY store, column 2 (bottom to
-// top), PARTNER's store, column 3 (top to bottom), MY store, column 4
+// exactly two stores, drawn as the top and bottom bars of the screen. As
+// player one sees it (player two's view: zigzagColumnsFor), the ring runs
+// column 1 (sown top to bottom), MY store, column 2 (bottom to top),
+// PARTNER's store, column 3 (top to bottom), MY store, column 4
 // (bottom to top), PARTNER's store, then wraps — 4 * (pits + 1) slots. A sow
 // out of either of your columns runs down the column and into your store, so
 // your store fills from columns 1 and 3 and theirs from 2 and 4. Sowing runs
@@ -69,6 +70,16 @@ export function sizeOfBoard(board: MancalaBoard): BoardSize {
   return 'standard'
 }
 
+// True for a saved value that is a board of any size: a known slot count, and
+// no slot holding more seeds than that whole board has.
+export function isMancalaBoard(value: unknown): value is MancalaBoard {
+  if (!Array.isArray(value)) return false
+  const size = sizeOfBoard(value)
+  if (value.length !== slotsForSize(size)) return false
+  const total = emptyMancalaBoard(size).reduce((sum, n) => sum + n, 0)
+  return value.every((n) => Number.isInteger(n) && n >= 0 && n <= total)
+}
+
 // The size a shared game row plays under: the board_size column when it holds
 // a valid size (zigzag boards carry it), else the classic layout read from the
 // board's own length. Older rows have no column at all.
@@ -95,6 +106,13 @@ export function pitsOf(board: MancalaBoard, player: Player, size?: BoardSize): n
   const p = config.pits
   const cols = player === 0 ? [0, 2] : [1, 3]
   return cols.flatMap((c) => Array.from({ length: p }, (_, i) => c * (p + 1) + i))
+}
+
+// The zigzag columns from left to right as `viewer` sees them. Player two's
+// board starts one column further along the ring, so on both phones your own
+// columns are the 1st and 3rd and run down into your store at the bottom.
+export function zigzagColumnsFor(viewer: Player): number[] {
+  return Array.from({ length: ZIGZAG_COLUMNS }, (_, i) => (i + viewer) % ZIGZAG_COLUMNS)
 }
 
 // Every store slot a player owns: the single store on the classic boards,
