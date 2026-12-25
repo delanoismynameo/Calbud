@@ -108,8 +108,10 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useRecentFoods.ts`: useRecentFoods
 
 ### src/game/
+- `Bank.tsx`: Bank (default). _Bank against the other person in your household (or against the computer), sharing one row in Supabase like the other mini games, with the…_
 - `BoardSizePicker.tsx`: BoardSizePicker. _The board-size buttons both mini games offer, on the start screen and in the Options card. Same look as the difficulty buttons. Mancala…_
 - `ConnectFour.tsx`: ConnectFour (default). _Connect Four against the other person in your household. Both phones share one row in Supabase, so every drop shows up on the other device…_
+- `DieFace.tsx`: DieFace. _The pips of a die face, as cell indexes of a 3x3 grid (row-major)._
 - `DominoFace.tsx`: DominoFace. _The dot layout of one half of an upright tile, as cells of a 3 x 3 grid._
 - `Dominoes.tsx`: Dominoes (default)
 - `Dots.tsx`: Dots (default)
@@ -122,13 +124,16 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `MealMatchBoard.tsx`: MealMatchBoard (default)
 - `MiniGames.tsx`: MiniGames (default); types: MiniGameId. _The mini games hub: every game the household offers, with its win tally. The combined score at the top adds the tallies of all games…_
 - `OptionButtons.tsx`: OptionButtons. _One row of choices (board size, mode) on a game's start screen and in its Options card. Same look as the difficulty buttons._
-- `Pig.tsx`: Pig (default), DieFace. _Pig against the other person in your household (or against the computer), sharing one row in Supabase like Connect Four and Mancala, with…_
+- `Pig.tsx`: Pig (default). _Pig against the other person in your household (or against the computer), sharing one row in Supabase like Connect Four and Mancala, with…_
 - `ResignButton.tsx`: ResignButton. _The "Resign game" control both mini games offer in their Options card. It takes two taps — once to ask, once to confirm — so a stray tap…_
 - `Reversi.tsx`: Reversi (default)
 - `ScoreStrip.tsx`: ScoreStrip; types: ScoreSide
 - `SquareBoard.tsx`: SquareBoard. _A square board of size x size cells. The board itself is the square and the rows share its height evenly, so a cell can never stretch the…_
 - `TicTacToe.tsx`: TicTacToe (default)
 - `WinLengthPicker.tsx`: WinLengthPicker. _The 3 / 4 / 5 "in a row" buttons Connect Four offers on the start screen and in the Options card, so a game can be "connect less" (3) or…_
+- `bankApi.ts`: fetchBankGame, saveBankGame; types: BankGame. _One shared Bank row per household, exactly like pig_games: both players read and update the same row. The state columns are the ones in…_
+- `bankComputer.ts`: computerBanks. _The computer opponent for Bank. Pure decisions: the screen rolls the dice. "Go on" means roll with the dice in hand, or pass them after a…_
+- `bankRules.ts` (tested): BANK_ROUNDS, BANK_CHOICES, SAFE_ROLLS, SAFE_SEVEN, emptyBankState, canBank, rollBank, passBank, bankPot, isBankState, isBankAction; types: BankState, BankStatus, BankLastAction, BankResult. _Bank: the push-your-luck game where everyone shares one pot, kept apart from the screen so it can be tested. Two dice go around and every…_
 - `boardSize.ts`: isBoardSize, isZigzagSize, loadBoardSize, saveBoardSize; types: BoardSize. _The board size a device starts new games with: 'standard' (Connect Four 7 x 6, Mancala 6 pits with 4 seeds), 'super' (Connect Four 10 x 8,…_
 - `c4Computer.ts` (tested): playableColumns, computerColumn. _The computer opponent for Connect Four, at two levels. "Chill" takes a win when it can, blocks the human's win when it must, and otherwise…_
 - `c4Sound.ts` (tested): isC4SoundEnabled, setC4SoundEnabled, unlockAudio, playTurnChime, playDropThud, playWinJingle, playLoseTone, playTimeoutTone, playSeedTick. _The mini games' sounds — the "your turn" chime, the drop thud, the seed tick, the win/loss jingles — plus this device's opt-in. Browsers…_
@@ -159,8 +164,8 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `mealMatchLocal.ts`: mealMatchLocalKey, createLocalMealMatch, isLocalMealMatch; types: LocalMealMatch
 - `mealMatchRules.ts` (tested): MEAL_MATCH_FOODS, MEAL_MATCH_CARD_COUNT, MEAL_MATCH_REVEAL_MS, otherMealMatchPlayer, isMealMatchState, createMealMatch, mealMatchScores, resolveMealMatchTurn, flipMealMatchCard; types: MealMatchPlayer, MealMatchStatus, MealMatchMove, MealMatchState. _Meal Match rules: a 12-card food memory game. A match keeps the turn; a mismatch reveals both cards briefly and passes the turn. Pure…_
 - `pigApi.ts`: fetchPigGame, savePigGame; types: PigGame. _One shared Pig row per household, exactly like mancala_games: both players read and update the same row._
-- `pigComputer.ts` (tested): computerPigDecision; types: PigDecision. _The computer opponent for Pig, under the same push-your-luck rules the app plays: roll to grow the turn total, bank it with a hold, bust on…_
-- `pigRules.ts` (tested): PIG_TARGET, other, emptyPigState, isDieValue, rollDie, rollPig, holdPig, isPigState; types: Player, PigState, PigStatus, PigLastAction, PigRollResult, PigHoldResult. _Pig: the push-your-luck dice game, kept apart from the screen so it can be tested. On a turn the mover rolls again and again: every roll…_
+- `pigComputer.ts` (tested): computerPigDecision, computerHogDice; types: PigDecision. _The computer opponent for Pig, under the same push-your-luck rules the app plays. Decisions are pure — the screen rolls the dice and…_
+- `pigRules.ts` (tested): PIG_MODES, PIG_TARGETS, PIG_CHOICES, DEFAULT_PIG_OPTIONS, HOG_MAX_DICE, BIG_PIG_DOUBLE_ONES, other, emptyPigState, isDieValue, rollDie, diceInMode, rollDice, rollPig, holdPig, isPigState; types: PigMode, PigOptions, Player, PigState, PigStatus, PigLastAction, PigRollResult, PigHoldResult. _Pig: the push-your-luck dice game, kept apart from the screen so it can be tested. On a turn the mover rolls again and again: every roll…_
 - `presence.tsx`: PresenceProvider, usePartnerOnline, PartnerOfflinePill. _Is the partner's phone connected right now? One presence channel per household: every signed-in device joins `household-<id>` and tracks…_
 - `remoteSow.ts` (tested): emptyTracker, moveMatchesBase, ingest, replayLanded; types: QueuedMove, QueuedReplay, ReplayTracker, ReplayStep. _The waiting screen's bookkeeping for replaying the opponent's sow animation (the remote-sow feature), kept apart from the screen so it can…_
 - `reversiApi.ts`: fetchReversiGame, saveReversiGame; types: ReversiGame. _One shared Reversi row per household, exactly like pig_games: both players read and update the same row. The board is the cell array from…_
@@ -171,6 +176,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `ticTacToeRules.ts` (tested): TIC_TAC_TOE_SIZES, TIC_TAC_TOE_RULES, TIC_TAC_TOE_CHOICES, other, sizeOfTicTacToe, winLengthOf, startingBoard, cellToCoord, legalMoves, findTicTacToeWinLine, vanishingCell, ticTacToeScores, applyTicTacToeMove, isTicTacToeBoard, isTicTacToeMarks, isTicTacToeState, isTicTacToeLastMove; types: TicTacToeSize, TicTacToeRules, Player, TicTacToeCell, TicTacToeBoard, TicTacToeState, TicTacToeStatus, TicTacToeLastMove, TicTacToeMoveResult. _Tic Tac Toe rules, kept apart from the screen so they can be tested. The board is square, row by row: 0 is empty, 1 is player 0, 2 is…_
 - `turnAlerts.tsx`: useTurnAlerts, AlertsSection. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
 - `undo.ts` (tested): UNDO_HISTORY_CAP, pushUndo, undoTo, undoSteps. _Snapshot-based undo for the "vs computer" mini games. Before every move (the human's and the computer's) the screen pushes the state it is…_
+- `useBankGame.ts`: useBankGame. _The household's shared Bank game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a channel…_
 - `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
 - `useDominoesGame.ts`: useDominoesGame. _The household's shared Dominoes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
 - `useDotsGame.ts`: useDotsGame. _The household's shared Dots and Boxes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name:…_
@@ -327,3 +333,4 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261220000100_meal_match.sql`
 - `20261221000000_reversi.sql`
 - `20261224000000_four_mini_games.sql`
+- `20261225000000_pig_modes_and_bank.sql`

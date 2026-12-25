@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { computerPigDecision } from './pigComputer'
-import type { PigState } from './pigRules'
+import { computerHogDice, computerPigDecision } from './pigComputer'
+import { diceInMode, emptyPigState, holdPig, PIG_MODES, PIG_TARGETS, rollDice, rollPig, type PigOptions, type PigState, type Player } from './pigRules'
 
 const state = (scores: [number, number], turnTotal: number, turn: 0 | 1 = 0): PigState => ({
   scores,
@@ -56,5 +56,39 @@ describe('computerPigDecision — savy', () => {
     // Player two to move now: player two (10) is behind player one (40).
     expect(computerPigDecision(state([40, 10], 21, 1), 'savy')).toBe('roll')
     expect(computerPigDecision(state([40, 10], 22, 1), 'savy')).toBe('hold')
+  })
+})
+
+// Plays Savy against Chill until someone wins; true when Savy did.
+function savyWins(options: PigOptions, savy: Player): boolean {
+  let game = emptyPigState()
+  for (;;) {
+    const level = game.turn === savy ? 'savy' : 'chill'
+    const count = options.mode === 'hog' ? computerHogDice(game, level, options) : diceInMode(options.mode)
+    const result = computerPigDecision(game, level, options) === 'hold' ? holdPig(game, options) : rollPig(game, rollDice(count), options)
+    if (!result) throw new Error('stuck')
+    if (result.winner !== null) {
+      expect(result.state.scores[result.winner] + result.state.turnTotal).toBeGreaterThanOrEqual(options.target)
+      return result.winner === savy
+    }
+    game = result.state
+  }
+}
+
+describe('the computer in every pig mode', () => {
+  it.each(PIG_MODES.flatMap((mode) => PIG_TARGETS.map((target) => ({ mode, target }))))('$mode to $target reaches a proper end', (options) => {
+    for (let i = 0; i < 20; i++) savyWins(options, i % 2 === 0 ? 0 : 1)
+  })
+
+  it.each(['big', 'hog', 'safe'] as const)('Savy is the stronger one in %s', (mode) => {
+    let wins = 0
+    for (let i = 0; i < 1000; i++) if (savyWins({ mode, target: 100 }, i % 2 === 0 ? 0 : 1)) wins++
+    expect(wins).toBeGreaterThan(510)
+  })
+
+  it('Hog: Savy throws few dice when only a few points are missing', () => {
+    const options = { mode: 'hog', target: 100 } as const
+    expect(computerHogDice(state([98, 0], 0), 'savy', options)).toBeLessThanOrEqual(2)
+    expect(computerHogDice(state([0, 0], 0), 'savy', options)).toBeGreaterThanOrEqual(5)
   })
 })

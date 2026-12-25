@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { holdPig, isDieValue, isPigState, other, PIG_TARGET, rollDie, rollPig, type PigLastAction, type PigState, type PigStatus, type Player } from './pigRules'
-import { computerPigDecision } from './pigComputer'
+import { BIG_PIG_DOUBLE_ONES, DEFAULT_PIG_OPTIONS, diceInMode, HOG_MAX_DICE, holdPig, isDieValue, isPigState, other, PIG_CHOICES, rollDice, rollPig, type PigLastAction, type PigMode, type PigOptions, type PigRollResult, type PigState, type PigStatus, type Player } from './pigRules'
+import { computerHogDice, computerPigDecision } from './pigComputer'
 import { savePigGame, type PigGame } from './pigApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
@@ -16,7 +16,10 @@ import { usePartnerOnline, PartnerOfflinePill } from './presence'
 import { useGameSave } from './useGameSave'
 import { useTurnAlerts, AlertsSection } from './turnAlerts'
 import { useTurnCue } from './useTurnCue'
+import { DieFace } from './DieFace'
 import { GameChip } from './GameChip'
+import { OptionButtons } from './OptionButtons'
+import { optionsHint, readOptions, useGameOptions } from './gameOptions'
 import { ResignButton } from './ResignButton'
 import GameResult from './GameResult'
 
@@ -29,7 +32,21 @@ import GameResult from './GameResult'
 // The mode chip's pick lives in gameMode.ts ("partner" or "computer"); this
 // game remembers it under its own key.
 const MODE_KEY = 'calbud-pig-mode'
+const OPTIONS_KEY = 'calbud-pig-options'
 const localKey = (householdId: string) => `calbud-pig-local-${householdId}`
+
+const MODES: Record<PigMode, { label: string; rules: string }> = {
+  classic: { label: 'Classic', rules: 'One die. A 1 loses the turn.' },
+  'two-dice': { label: 'Two Dice', rules: 'Two dice added up. A 1 loses the turn, double 1s wipe your whole score.' },
+  big: { label: 'Big Pig', rules: `Two dice. Doubles count twice, double 1s are worth ${BIG_PIG_DOUBLE_ONES}, a single 1 loses the turn.` },
+  hog: { label: 'Hog', rules: 'Pick how many dice to throw, once per turn. Any 1 scores nothing.' },
+  safe: { label: 'Safe Pig', rules: 'One die. A 1 ends the turn, but you keep half of it.' },
+}
+
+// The row's last action for a throw, so both phones can tell the same story.
+const rollAction = (player: Player, dice: number[], result: PigRollResult): PigLastAction => ({
+  player, value: dice[0], dice, busted: result.busted, banked: null, gained: result.gained, kept: result.kept, wiped: result.wiped,
+})
 
 // How long the die shakes before it lands, in ms (matches .pig-die-roll).
 const ROLL_MS = 500
@@ -53,6 +70,9 @@ interface LocalPig {
   winner: Player | null
   startedBy: Player
   lastAction: PigLastAction | null
+  // Missing on saves from before the modes: those are classic, to 100.
+  mode?: PigMode
+  target?: number
   // Wins on this device only; they never touch the household tallies.
   wins: [number, number]
   // Pre-action snapshots for undo. Older saves predate it; missing is empty.
@@ -70,6 +90,7 @@ interface PigView {
   wins_two: number
   // The last roll or hold, or null on a fresh game or a reset.
   lastAction: PigLastAction | null
+  options: PigOptions
 }
 
 const isLocalPig = (value: unknown): value is LocalPig =>
@@ -84,6 +105,7 @@ const isLocalPig = (value: unknown): value is LocalPig =>
     (isRecord(value.lastAction) &&
       (value.lastAction.player === 0 || value.lastAction.player === 1) &&
       (value.lastAction.value === null || isDieValue(value.lastAction.value)) &&
+      (value.lastAction.dice === undefined || (Array.isArray(value.lastAction.dice) && value.lastAction.dice.every(isDieValue))) &&
       (value.lastAction.banked === null || typeof value.lastAction.banked === 'number'))) &&
   Array.isArray(value.wins) &&
   value.wins.length === 2 &&
@@ -93,36 +115,18 @@ const isLocalPig = (value: unknown): value is LocalPig =>
   (value.history === undefined ||
     (Array.isArray(value.history) && value.history.every(isRecord)))
 
+// The option columns to save. A plain classic game leaves them out while the
+// row lacks them, so it keeps working before the migration is applied.
+const rowOptions = (options: PigOptions, game: PigGame | null): Partial<PigOptions> =>
+  game?.mode !== undefined || options.mode !== DEFAULT_PIG_OPTIONS.mode || options.target !== DEFAULT_PIG_OPTIONS.target
+    ? { mode: options.mode, target: options.target }
+    : {}
+
 interface Props {
   householdId: string
   me: Profile
   partner: Profile
   onBack: () => void
-}
-
-// The pips of a die face, as cell indexes of a 3x3 grid (row-major).
-const PIPS: Record<number, number[]> = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8],
-}
-
-// The die itself: a warm white cube with dark pips, on the wooden panel like
-// a real die on a table. Purely visual (aria-hidden) — the status text, the
-// scores and the action line carry the meaning for screen readers.
-export function DieFace({ value, className = '' }: { value: number | null; className?: string }) {
-  return (
-    <span aria-hidden="true" className={`pig-die grid grid-cols-3 grid-rows-3 place-items-center ${className}`}>
-      {Array.from({ length: 9 }, (_, i) => (
-        <span key={i} className="flex h-full w-full items-center justify-center">
-          {value !== null && PIPS[value].includes(i) && <span className="pig-pip" />}
-        </span>
-      ))}
-    </span>
-  )
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, ms) })
@@ -143,6 +147,8 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
   const [local, setLocal] = useState<LocalPig | null>(() => loadLocalGame(localKey(householdId), isLocalPig))
   // Turn alerts: the chime opt-in and the push opt-in, shared with the other games.
   const { soundOn, toggleSound, pushEnabled, pushBusy, pushNote, togglePush } = useTurnAlerts(me)
+  // The mode and target this device starts new games with.
+  const [options, setOptions] = useGameOptions(OPTIONS_KEY, PIG_CHOICES)
   // True while the die shakes; the face lands when the shake ends.
   const [rolling, setRolling] = useState(false)
   // One action at a time: a fast double tap must not spend two rolls.
@@ -167,6 +173,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
         wins_two: game.wins_two,
         // The row may predate the column (or lack it): degrade to "no mark".
         lastAction: game.last_action ?? null,
+        options: readOptions(game, PIG_CHOICES),
       }
     : null
   const localView: PigView | null = local !== null && isPigState(local)
@@ -179,6 +186,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
         wins_one: local.wins[0],
         wins_two: local.wins[1],
         lastAction: local.lastAction ?? null,
+        options: readOptions(local, PIG_CHOICES),
       }
     : null
   const view: PigView | null = mode === 'computer' ? localView : sharedView
@@ -203,13 +211,22 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
   // opponent's rolls read the same. A fresh game shows the goal instead.
   const actionLine = (() => {
     const action = view?.lastAction ?? null
-    if (!action) return `First to ${PIG_TARGET} wins`
+    if (!action) return `First to ${view?.options.target ?? options.target} wins`
     const who = action.player === myPlayer ? 'You' : rivalName
     if (action.value !== null) {
-      return action.busted ? `${who} rolled a 1 — the turn is lost` : `${who} rolled a ${action.value}`
+      const dice = action.dice ?? [action.value]
+      const rolled = dice.length === 1 ? `a ${dice[0]}` : dice.join(' + ')
+      if (action.wiped) return `${who} rolled double 1s — the whole score is gone`
+      if (action.kept) return `${who} rolled a 1 — kept ${action.kept} pts`
+      if (action.busted) return `${who} rolled a 1 — ${view?.options.mode === 'hog' ? 'nothing scored' : 'the turn is lost'}`
+      return dice.length === 1 ? `${who} rolled ${rolled}` : `${who} rolled ${rolled} for ${action.gained ?? 0} pts`
     }
     return `${who} banked ${action.banked ?? 0} pts`
   })()
+
+  // The dice on the table: the last throw, or blank ones after a hold.
+  const dice: (number | null)[] = view?.lastAction?.dice
+    ?? (view?.lastAction?.value ? [view.lastAction.value] : Array<null>(diceInMode(view?.options.mode ?? 'classic')).fill(null))
 
   // The shared end-of-game screen: shows whenever the game is over, with
   // the series tally on the card, like the other games.
@@ -281,19 +298,20 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
     }
   }
 
-  const roll = async () => {
+  // One throw: the mode's dice, or as many as were picked in Hog.
+  const roll = async (count: number) => {
     if (!view || !myTurn || actingRef.current) return
     // A tap is the gesture that lets the browser allow sound later (iOS).
     unlockAudio()
     actingRef.current = true
-    const value = rollDie()
+    const dice = rollDice(count)
     setRolling(true)
     try {
       if (!reducedMotion()) await wait(ROLL_MS)
       if (isC4SoundEnabled()) playDropThud()
-      const result = rollPig(toState(view), value)
+      const result = rollPig(toState(view), dice, view.options)
       if (!result) return
-      await applyAction(result.state, result.winner, { player: myPlayer, value, busted: result.busted, banked: null })
+      await applyAction(result.state, result.winner, rollAction(myPlayer, dice, result))
     } finally {
       setRolling(false)
       actingRef.current = false
@@ -305,7 +323,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
     unlockAudio()
     actingRef.current = true
     try {
-      const result = holdPig(toState(view))
+      const result = holdPig(toState(view), view.options)
       if (isC4SoundEnabled()) playSeedTick()
       await applyAction(result.state, result.winner, { player: myPlayer, value: null, busted: false, banked: result.banked })
     } finally {
@@ -332,18 +350,19 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
     actingRef.current = true
     setBusy(true)
     try {
-      const decision = computerPigDecision(toState(local), difficulty)
+      const rules = readOptions(local, PIG_CHOICES)
+      const decision = computerPigDecision(toState(local), difficulty, rules)
       if (decision === 'roll') {
-        const value = rollDie()
+        const dice = rollDice(rules.mode === 'hog' ? computerHogDice(toState(local), difficulty, rules) : diceInMode(rules.mode))
         setRolling(true)
         if (!reducedMotion()) await wait(ROLL_MS)
         if (isC4SoundEnabled()) playDropThud()
         setRolling(false)
-        const result = rollPig(toState(local), value)
-        if (result) setLocalOutcome(result.state, result.winner, { player: 1, value, busted: result.busted, banked: null })
+        const result = rollPig(toState(local), dice, rules)
+        if (result) setLocalOutcome(result.state, result.winner, rollAction(1, dice, result))
       } else {
         if (isC4SoundEnabled()) playSeedTick()
-        const result = holdPig(toState(local))
+        const result = holdPig(toState(local), rules)
         setLocalOutcome(result.state, result.winner, { player: 1, value: null, busted: false, banked: result.banked })
       }
     } finally {
@@ -387,6 +406,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       winner: null,
       startedBy: 0,
       lastAction: null,
+      ...options,
       wins: [0, 0],
       history: [],
     }
@@ -479,6 +499,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
         winner: null,
         startedBy: nextStarter,
         lastAction: null,
+        ...options,
         wins: local.wins,
         history: [],
       }
@@ -518,10 +539,49 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       wins_one: 0,
       wins_two: 0,
       last_action: null,
+      ...rowOptions(options, null),
       updated_at: new Date().toISOString(),
     }
     await persist(next, 'Could not start the game. Try again.')
   }
+
+  // The mode and target pickers. Before the first roll a pick applies at
+  // once; after it, it waits (computer) or is locked (shared game).
+  const untouched = !!view && view.status === 'playing' && view.lastAction === null
+  const shownOptions = mode === 'partner' && view ? view.options : options
+  const lockOptions = busy || rolling || (mode === 'partner' && !!view && !untouched)
+  const pickOptions = (next: typeof options) => {
+    setOptions(next)
+    if (!untouched) return
+    if (mode === 'computer') {
+      if (!local) return
+      const restarted: LocalPig = { ...local, ...next }
+      setLocal(restarted)
+      saveLocalGame(localKey(householdId), restarted)
+    } else if (game) {
+      void persist({ ...game, ...rowOptions(next, game), updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+    }
+  }
+  const optionPickers = (
+    <>
+      <OptionButtons
+        label="Mode"
+        value={shownOptions.mode}
+        options={PIG_CHOICES.mode.map((value) => ({ value, label: MODES[value].label }))}
+        onPick={(picked) => { pickOptions({ ...options, target: readOptions(shownOptions, PIG_CHOICES).target, mode: picked }) }}
+        disabled={lockOptions}
+        hint={MODES[shownOptions.mode].rules}
+      />
+      <OptionButtons
+        label="Play to"
+        value={shownOptions.target}
+        options={[{ value: 50, label: '50' }, { value: 100, label: '100' }, { value: 200, label: '200' }]}
+        onPick={(target) => { pickOptions({ ...readOptions(shownOptions, PIG_CHOICES), target: readOptions({ target }, PIG_CHOICES).target }) }}
+        disabled={lockOptions}
+        hint={optionsHint(mode === 'computer', !!view, untouched)}
+      />
+    </>
+  )
 
   const backButton = (
     <button type="button" onClick={onBack} className="text-link font-semibold">← Back</button>
@@ -579,10 +639,11 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
             </div>
             <p className="text-xs text-muted">
               {difficulty === 'chill'
-                ? 'Rolls until the turn reaches 20 points, then banks.'
+                ? 'Plays it safe and banks early.'
                 : 'Weighs the odds, and plays braver when behind, safer when ahead.'}
             </p>
           </div>
+          {view && optionPickers}
           {local && local.status === 'playing' && (
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Give up</p>
@@ -596,18 +657,17 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
         <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card p-4 space-y-3 text-center">
           <p className="text-sm text-muted">
             {mode === 'computer'
-              ? 'A quick game of Pig against the computer. Bank points before a 1 steals them — first to 100 wins. Wins here stay on this device and never count toward the household tallies.'
-              : `Play Pig with ${partner.display_name}. Bank points before a 1 steals them — first to 100 wins. Every move syncs to their phone right away.`}
+              ? 'A quick game of Pig against the computer. Bank points before a 1 steals them. Wins here stay on this device and never count toward the household tallies.'
+              : `Play Pig with ${partner.display_name}. Bank points before a 1 steals them. Every move syncs to their phone right away.`}
           </p>
+          {optionPickers}
           <button
             type="button"
             onClick={() => { if (mode === 'computer') { startLocalGame() } else { void startGame() } }}
             className="w-full px-6 py-2.5 bg-game-accent text-white rounded-2xl font-bold shadow-card">
             {mode === 'computer' ? 'Play vs computer' : 'Start game'}
           </button>
-          <p className="text-xs text-muted">
-            Roll to grow the turn. A 1 loses it. Hold banks it. First to {PIG_TARGET} wins.
-          </p>
+          {saveError && <p className="text-center text-sm text-danger">{saveError}</p>}
         </div>
       ) : (
         <>
@@ -649,10 +709,15 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
           {/* The wooden panel: the die, the scores on a dark inset (white
               small text fails contrast on the light oak), and the two moves. */}
           <div className="max-w-sm mx-auto mancala-board rounded-3xl p-4 space-y-3">
-            <div className="flex items-center justify-center">
-              <div className={rolling ? 'pig-die-rolling' : ''}>
-                <DieFace value={view.lastAction?.value ?? null} className="w-20 h-20 p-2" />
-              </div>
+            <p className="text-center text-xs font-bold text-white">
+              <span className="inline-block rounded-full bg-mancala-hole px-2.5 py-1">{MODES[view.options.mode].label} · first to {view.options.target}</span>
+            </p>
+            <div className="mx-auto flex max-w-64 min-h-20 flex-wrap items-center justify-center gap-2">
+              {dice.map((value, index) => (
+                <div key={index} className={rolling ? 'pig-die-rolling' : ''}>
+                  <DieFace value={value} className={dice.length > 2 ? 'w-12 h-12 p-1.5' : 'w-20 h-20 p-2'} />
+                </div>
+              ))}
             </div>
             <div className="bg-mancala-hole rounded-2xl px-3 py-2 space-y-1">
               <div className="flex items-baseline justify-between gap-2">
@@ -663,27 +728,50 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
                   {rivalName} <span className="text-lg font-extrabold tabular-nums">{view.scores[other(myPlayer)]}</span>
                 </p>
               </div>
-              <p className="text-center text-sm font-bold text-white">
-                This turn: <span className="tabular-nums">{view.turnTotal}</span> pts
-              </p>
+              {view.options.mode !== 'hog' && (
+                <p className="text-center text-sm font-bold text-white">
+                  This turn: <span className="tabular-nums">{view.turnTotal}</span> pts
+                </p>
+              )}
               <p className="text-center text-xs text-white/80">{actionLine}</p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={!myTurn}
-                onClick={() => { void roll() }}
-                className="px-4 py-3 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
-                Roll
-              </button>
-              <button
-                type="button"
-                disabled={!myTurn || view.turnTotal === 0}
-                onClick={() => { void hold() }}
-                className="px-4 py-3 bg-card text-ink border border-line rounded-2xl font-bold shadow-card disabled:opacity-60">
-                Hold
-              </button>
-            </div>
+            {view.options.mode === 'hog' ? (
+              <div role="group" aria-label="How many dice to throw" className="space-y-1.5">
+                <p className="text-center text-xs font-bold text-white">
+                  <span className="inline-block rounded-full bg-mancala-hole px-2.5 py-1">How many dice?</span>
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {Array.from({ length: HOG_MAX_DICE }, (_, i) => i + 1).map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      disabled={!myTurn}
+                      aria-label={count === 1 ? 'Throw 1 die' : `Throw ${count} dice`}
+                      onClick={() => { void roll(count) }}
+                      className="py-3 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!myTurn}
+                  onClick={() => { void roll(diceInMode(view.options.mode)) }}
+                  className="px-4 py-3 bg-game-accent text-white rounded-2xl font-bold shadow-card disabled:opacity-60">
+                  Roll
+                </button>
+                <button
+                  type="button"
+                  disabled={!myTurn || view.turnTotal === 0}
+                  onClick={() => { void hold() }}
+                  className="px-4 py-3 bg-card text-ink border border-line rounded-2xl font-bold shadow-card disabled:opacity-60">
+                  Hold
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-center gap-3">
@@ -709,6 +797,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
 
           {showOptions && mode === 'partner' && game && (
             <div className="max-w-sm mx-auto bg-card rounded-3xl shadow-card border border-line p-4 space-y-4">
+              {optionPickers}
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-ink">Turn alerts</p>
                 <AlertsSection

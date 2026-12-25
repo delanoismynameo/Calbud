@@ -57,7 +57,7 @@ export async function saveConnect4Game(game: Connect4Game): Promise<void> {
 export async function notifyTurnPush(
   householdId: string,
   token: string | null | undefined,
-  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' = 'connect4',
+  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' = 'connect4',
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) return
@@ -80,7 +80,7 @@ export async function notifyTurnPush(
 export async function notifyGameOverPush(
   householdId: string,
   token: string | null | undefined,
-  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' = 'connect4',
+  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' = 'connect4',
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) return

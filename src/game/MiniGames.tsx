@@ -7,6 +7,7 @@ import { useDotsGame } from './useDotsGame'
 import { useTicTacToeGame } from './useTicTacToeGame'
 import { useGomokuGame } from './useGomokuGame'
 import { useDominoesGame } from './useDominoesGame'
+import { useBankGame } from './useBankGame'
 import { combinedWins } from './gameWins'
 import { GameThumbnail } from './GameThumbnail'
 import { usePartnerOnline } from './presence'
@@ -16,7 +17,7 @@ import type { Profile } from '../lib/types'
 // The combined score at the top adds the tallies of all games together; the
 // Us page card shows the same combined number.
 
-export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes'
+export type MiniGameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank'
 
 interface Props {
   householdId: string
@@ -36,9 +37,10 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
   const { game: ticTacToe } = useTicTacToeGame(householdId)
   const { game: gomoku } = useGomokuGame(householdId)
   const { game: dominoes } = useDominoesGame(householdId)
+  const { game: bank } = useBankGame(householdId)
   const partnerOnline = usePartnerOnline()
 
-  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots, ticTacToe, gomoku, dominoes], me.id, partner.id)
+  const total = combinedWins([c4, mancala, pig, mealMatch, reversi, dots, ticTacToe, gomoku, dominoes, bank], me.id, partner.id)
 
   const winsLine = (wins_one: number, wins_two: number, player_one: string) => {
     // Show the tally with each name beside their own number.
@@ -74,9 +76,16 @@ export default function MiniGames({ householdId, me, partner, onBack, onOpen }: 
     {
       id: 'pig',
       name: 'Pig',
-      blurb: 'Bank points before a 1 steals them — first to 100 wins.',
+      blurb: 'Bank points before a 1 steals them. Five ways to play.',
       wins: pig ? winsLine(pig.wins_one, pig.wins_two, pig.player_one) : null,
       badge: pig ? stateBadge(pig.status, pig.turn, pig.player_one) : null,
+    },
+    {
+      id: 'bank',
+      name: 'Bank',
+      blurb: 'Grow one shared pot, and bank it before a 7 takes it all.',
+      wins: bank ? winsLine(bank.wins_one, bank.wins_two, bank.player_one) : null,
+      badge: bank ? stateBadge(bank.status, bank.turn, bank.player_one) : null,
     },
     {
       id: 'meal-match',

@@ -5,7 +5,7 @@ import {
   isDieValue,
   isPigState,
   other,
-  PIG_TARGET,
+  DEFAULT_PIG_OPTIONS,
   rollDie,
   rollPig,
   type PigState,
@@ -16,7 +16,7 @@ describe('pig state helpers', () => {
     expect(emptyPigState()).toEqual({ scores: [0, 0], turnTotal: 0, turn: 0 })
     expect(other(0)).toBe(1)
     expect(other(1)).toBe(0)
-    expect(PIG_TARGET).toBe(100)
+    expect(DEFAULT_PIG_OPTIONS).toEqual({ mode: 'classic', target: 100 })
   })
 
   it('isDieValue accepts only whole die faces', () => {
@@ -51,7 +51,7 @@ describe('pig state helpers', () => {
 describe('rollPig', () => {
   it('adds the value to the turn total and keeps the turn', () => {
     const state: PigState = { scores: [10, 20], turnTotal: 5, turn: 0 }
-    const result = rollPig(state, 4)
+    const result = rollPig(state, [4])
     expect(result).not.toBeNull()
     expect(result!.state).toEqual({ scores: [10, 20], turnTotal: 9, turn: 0 })
     expect(result!.winner).toBeNull()
@@ -60,7 +60,7 @@ describe('rollPig', () => {
 
   it('a 1 busts the turn: the total is lost and the turn passes', () => {
     const state: PigState = { scores: [10, 20], turnTotal: 17, turn: 0 }
-    const result = rollPig(state, 1)!
+    const result = rollPig(state, [1])!
     expect(result.state).toEqual({ scores: [10, 20], turnTotal: 0, turn: 1 })
     expect(result.winner).toBeNull()
     expect(result.busted).toBe(true)
@@ -68,37 +68,37 @@ describe('rollPig', () => {
 
   it('bust never loses banked points', () => {
     const state: PigState = { scores: [42, 7], turnTotal: 3, turn: 1 }
-    const result = rollPig(state, 1)!
+    const result = rollPig(state, [1])!
     expect(result.state.scores).toEqual([42, 7])
     expect(result.state.turn).toBe(0)
   })
 
   it('reaching the target with banked points plus the roll wins at once', () => {
     const state: PigState = { scores: [92, 40], turnTotal: 4, turn: 0 }
-    const result = rollPig(state, 4)! // 92 + 4 + 4 = 100
+    const result = rollPig(state, [4])! // 92 + 4 + 4 = 100
     expect(result.winner).toBe(0)
     expect(result.state.turnTotal).toBe(8)
   })
 
   it('one point short of the target does not win yet', () => {
     const state: PigState = { scores: [95, 0], turnTotal: 0, turn: 1 }
-    const result = rollPig(state, 4)! // 95 + 4 = 99
+    const result = rollPig(state, [4])! // 95 + 4 = 99
     expect(result.winner).toBeNull()
     expect(result.state.turnTotal).toBe(4)
-    const next = rollPig(result.state, 1)! // bust: back to square one
+    const next = rollPig(result.state, [1])! // bust: back to square one
     expect(next.state.turnTotal).toBe(0)
     expect(next.state.turn).toBe(0)
   })
 
   it('rejects a value that is not a die face', () => {
-    expect(rollPig(emptyPigState(), 0)).toBeNull()
-    expect(rollPig(emptyPigState(), 7)).toBeNull()
-    expect(rollPig(emptyPigState(), 2.5)).toBeNull()
+    expect(rollPig(emptyPigState(), [0])).toBeNull()
+    expect(rollPig(emptyPigState(), [7])).toBeNull()
+    expect(rollPig(emptyPigState(), [2.5])).toBeNull()
   })
 
   it('never mutates the input state', () => {
     const state: PigState = { scores: [10, 20], turnTotal: 5, turn: 0 }
-    rollPig(state, 4)
+    rollPig(state, [4])
     expect(state).toEqual({ scores: [10, 20], turnTotal: 5, turn: 0 })
   })
 })
@@ -131,5 +131,44 @@ describe('holdPig', () => {
     const state: PigState = { scores: [10, 20], turnTotal: 12, turn: 0 }
     holdPig(state)
     expect(state).toEqual({ scores: [10, 20], turnTotal: 12, turn: 0 })
+  })
+})
+
+describe('pig modes', () => {
+  const state = (scores: [number, number], turnTotal: number): PigState => ({ scores, turnTotal, turn: 0 })
+
+  it('Two Dice: adds both dice, a 1 loses the turn, double 1s wipe the score', () => {
+    const options = { mode: 'two-dice', target: 100 } as const
+    expect(rollPig(state([30, 5], 10), [4, 4], options)).toMatchObject({ state: { scores: [30, 5], turnTotal: 18, turn: 0 }, gained: 8, busted: false })
+    expect(rollPig(state([30, 5], 10), [1, 6], options)).toMatchObject({ state: { scores: [30, 5], turnTotal: 0, turn: 1 }, busted: true, wiped: false })
+    expect(rollPig(state([30, 5], 10), [1, 1], options)).toMatchObject({ state: { scores: [0, 5], turnTotal: 0, turn: 1 }, busted: true, wiped: true })
+    expect(rollPig(state([0, 0], 0), [4], options)).toBeNull()
+  })
+
+  it('Big Pig: doubles count twice, double 1s are 25, a single 1 loses the turn', () => {
+    const options = { mode: 'big', target: 100 } as const
+    expect(rollPig(state([0, 0], 5), [6, 6], options)).toMatchObject({ gained: 24, state: { turnTotal: 29, turn: 0 } })
+    expect(rollPig(state([0, 0], 5), [1, 1], options)).toMatchObject({ gained: 25, busted: false, state: { turnTotal: 30, turn: 0 } })
+    expect(rollPig(state([9, 0], 5), [3, 1], options)).toMatchObject({ busted: true, state: { scores: [9, 0], turnTotal: 0, turn: 1 } })
+  })
+
+  it('Hog: one throw banks itself and passes the turn, any 1 scores nothing', () => {
+    const options = { mode: 'hog', target: 50 } as const
+    expect(rollPig(state([10, 0], 0), [2, 3, 6], options)).toMatchObject({ winner: null, state: { scores: [21, 0], turnTotal: 0, turn: 1 } })
+    expect(rollPig(state([10, 0], 0), [6, 1, 6], options)).toMatchObject({ busted: true, state: { scores: [10, 0], turn: 1 } })
+    expect(rollPig(state([40, 0], 0), [5, 5], options)).toMatchObject({ winner: 0, state: { scores: [50, 0] } })
+    expect(rollPig(state([0, 0], 0), [], options)).toBeNull()
+    expect(rollPig(state([0, 0], 0), Array<number>(9).fill(2), options)).toBeNull()
+  })
+
+  it('Safe Pig: a 1 ends the turn but keeps half of it, rounded down', () => {
+    const options = { mode: 'safe', target: 100 } as const
+    expect(rollPig(state([10, 0], 15), [1], options)).toMatchObject({ busted: true, kept: 7, state: { scores: [17, 0], turnTotal: 0, turn: 1 } })
+  })
+
+  it('wins at the picked target, by roll or by hold', () => {
+    expect(rollPig(state([40, 0], 6), [4], { mode: 'classic', target: 50 })!.winner).toBe(0)
+    expect(rollPig(state([90, 0], 6), [4], { mode: 'classic', target: 200 })!.winner).toBeNull()
+    expect(holdPig(state([40, 0], 10), { mode: 'classic', target: 50 }).winner).toBe(0)
   })
 })

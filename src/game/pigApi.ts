@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { PigLastAction, PigStatus, Player } from './pigRules'
+import type { PigLastAction, PigMode, PigStatus, Player } from './pigRules'
 
 // One shared Pig row per household, exactly like mancala_games: both players
 // read and update the same row.
@@ -19,6 +19,10 @@ export interface PigGame {
   // The last roll or hold, so the other phone can say what just happened.
   // Null on a fresh game or after a reset.
   last_action: PigLastAction | null
+  // The mode and the points to win. Missing until the pig modes migration is
+  // applied; then every older row is classic, to 100.
+  mode?: PigMode
+  target?: number
   updated_at: string
 }
 
