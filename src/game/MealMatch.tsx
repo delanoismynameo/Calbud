@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import type { Profile } from '../lib/types'
-import { useMealMatchGame } from './useMealMatchGame'
+import { MEAL_MATCH_SOURCE, useMealMatchGame } from './useMealMatchGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { saveMealMatchGame, type MealMatchGame } from './mealMatchApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { useGameSave } from './useGameSave'
@@ -62,6 +63,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
   const shared = game && isMealMatchState(game) ? game : null
   const { busy, saveError, persist } = useGameSave(['meal-match', householdId], saveMealMatchGame)
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(MEAL_MATCH_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   const [difficulty, switchDifficulty] = useDifficulty()
   const [local, setLocal] = useState<LocalMealMatch | null>(() =>
     loadLocalGame(mealMatchLocalKey(householdId), isLocalMealMatch),

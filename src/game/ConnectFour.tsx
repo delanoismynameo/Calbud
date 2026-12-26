@@ -10,7 +10,8 @@ import { loadWinLength, saveWinLength } from './winLength'
 import { computerColumn } from './c4Computer'
 import { notifyGameOverPush, notifyTurnPush, saveConnect4Game, type C4LastMove, type Connect4Game } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useConnect4Game } from './useConnect4Game'
+import { CONNECT4_SOURCE, useConnect4Game } from './useConnect4Game'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -134,6 +135,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(CONNECT4_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   // The board size this device starts new games with (standard 7 x 6 or
   // super 10 x 8), remembered across reloads.
   const [boardSizePref, setBoardSizePref] = useState<BoardSize>(() => loadBoardSize(SIZE_KEY))

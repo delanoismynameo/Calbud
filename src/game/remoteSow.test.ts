@@ -46,6 +46,19 @@ function screen(tracker: ReplayTracker, game: MancalaGame, replayRunning: boolea
 }
 
 describe('remote sow replay', () => {
+  test('an answer that arrives while your own seeds fly replays from the board you left', () => {
+    // Your move is saved on tap, so the partner may answer before it lands.
+    const mine = applyMancalaMove(emptyMancalaBoard(), 0, 0)!
+    const theirs = applyMancalaMove(mine.board, 7, 1)!
+    const before: ReplayTracker = { ...emptyTracker(), caughtUp: row(emptyMancalaBoard(), null, 'a0', 0, 'playing', null), seenAt: 'a0' }
+    const own = row(mine.board, { pit: 0, player: 0 }, 'a1', mine.nextTurn, 'playing', null)
+    const answer = row(theirs.board, { pit: 7, player: 1 }, 'a2', theirs.nextTurn, 'playing', null)
+    // Skipping your own row would lose the animation.
+    expect(screen(before, answer, false).step.kind).toBe('show')
+    const step = screen(screen(before, own, false).tracker, answer, false).step
+    expect(step).toMatchObject({ kind: 'replay', base: { updated_at: 'a1' }, pit: 7 })
+  })
+
   test('consecutive opponent moves each replay on the board right before them', () => {
     // The user's report: Bob takes multiple turns; the waiting screen shows
     // the animation but the board resets weirdly, because the second move

@@ -373,7 +373,7 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "connect4_games"', 403)
           const existing = connect4Games.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          if (existing) Object.assign(existing, row)
           else connect4Games.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -381,7 +381,7 @@ http.createServer((req, res) => {
       }
       const hit = connect4Games.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // mancala_games: one shared row per household, same rules as connect4_games.
@@ -393,7 +393,7 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "mancala_games"', 403)
           const existing = mancalaGames.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          if (existing) Object.assign(existing, row)
           else mancalaGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -401,7 +401,7 @@ http.createServer((req, res) => {
       }
       const hit = mancalaGames.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // pig_games: one shared row per household, same rules as mancala_games.
@@ -413,7 +413,7 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "pig_games"', 403)
           const existing = pigGames.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          if (existing) Object.assign(existing, row)
           else pigGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -421,7 +421,7 @@ http.createServer((req, res) => {
       }
       const hit = pigGames.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // meal_match_games: one shared row per household, same rules as mancala_games.
@@ -433,7 +433,7 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "meal_match_games"', 403)
           const existing = mealMatchGames.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          if (existing) Object.assign(existing, row)
           else mealMatchGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -441,7 +441,7 @@ http.createServer((req, res) => {
       }
       const hit = mealMatchGames.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // reversi_games: one shared row per household, same rules as mancala_games.
@@ -453,7 +453,7 @@ http.createServer((req, res) => {
         for (const row of [].concat(JSON.parse(body))) {
           if (!mine || row.household_id !== mine) return pgErr(res, 'new row violates row-level security policy for table "reversi_games"', 403)
           const existing = reversiGames.find((g) => g.household_id === mine)
-          if (existing) Object.assign(existing, row, { updated_at: new Date().toISOString() })
+          if (existing) Object.assign(existing, row)
           else reversiGames.push({ id: randomUUID(), updated_at: new Date().toISOString(), ...row })
           savedRows.push({ household_id: row.household_id })
         }
@@ -461,7 +461,7 @@ http.createServer((req, res) => {
       }
       const hit = reversiGames.filter((g) => mine && g.household_id === mine && match(g, fs))
       if (req.method === 'GET') return send(res, 200, hit)
-      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch, { updated_at: new Date().toISOString() })) }
+      if (req.method === 'PATCH') { const patch = JSON.parse(body || '{}'); hit.forEach((g) => Object.assign(g, patch)) }
       return send(res, 200, hit.map((g) => ({ household_id: g.household_id })))
     }
     // The newer mini games: one shared row per household each, same rules as mancala_games.

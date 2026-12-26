@@ -9,7 +9,8 @@ import {
 import { dealWords, MIN_OWN_WORDS, PACK_CHOICES, type PackChoice, type WordChoice } from './drawWords'
 import { saveOwnWords, type DrawGame } from './drawApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
-import { playDrawMove, useDrawCatchUp, useDrawGame } from './useDrawGame'
+import { DRAW_SOURCE, playDrawMove, useDrawGame } from './useDrawGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -101,7 +102,7 @@ export default function Draw({ householdId, me, partner, onBack }: Props) {
   const myTurn = !!game && playing && game.turn === myPlayer
   const drawing = myTurn && game.phase === 'draw'
   const guessing = myTurn && game.phase === 'guess'
-  useDrawCatchUp(householdId, !!game && !myTurn)
+  useCatchUp(DRAW_SOURCE, householdId, isWaiting(game, me.id))
   const opened = !!game && game.guess_started_at !== null
   const ownWords = isWords(row?.custom_words) ? row.custom_words : []
 

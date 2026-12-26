@@ -28,17 +28,6 @@ export async function fetchDrawGame(householdId: string): Promise<DrawGame | nul
   return data
 }
 
-// When the row last changed, without downloading the drawing.
-export async function fetchDrawStamp(householdId: string): Promise<string | null> {
-  const { data, error } = await supabase
-    .from('draw_games')
-    .select('updated_at')
-    .eq('household_id', householdId)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  return data?.updated_at ?? null
-}
-
 // The columns a move changed, so a guess or a hint doesn't upload the drawing
 // again. custom_words is left out: either player may add words at any time,
 // and a move made from an older copy of the row must not undo that.

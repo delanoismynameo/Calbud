@@ -6,7 +6,8 @@ import { other, rollDie, type Player } from './pigRules'
 import { computerBanks } from './bankComputer'
 import { saveBankGame, type BankGame } from './bankApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
-import { useBankGame } from './useBankGame'
+import { BANK_SOURCE, useBankGame } from './useBankGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -85,6 +86,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
   const { busy, setBusy, saveError, persist } = useGameSave<BankGame>(['bank', householdId], saveBankGame)
   const [showOptions, setShowOptions] = useState(false)
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(BANK_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   const [difficulty, switchDifficulty] = useDifficulty()
   const partnerOnline = usePartnerOnline()
   // How many rounds this device starts new games with.

@@ -6,7 +6,8 @@ import { computerHogDice, computerPigDecision } from './pigComputer'
 import { savePigGame, type PigGame } from './pigApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { usePigGame } from './usePigGame'
+import { PIG_SOURCE, usePigGame } from './usePigGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -139,6 +140,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(PIG_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
   // Whether the partner's phone is on the household presence channel.

@@ -150,7 +150,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `dotsApi.ts`: fetchDotsGame, saveDotsGame; types: DotsGame. _One shared Dots and Boxes row per household, exactly like reversi_games: both players read and update the same row. The lines and boxes are…_
 - `dotsComputer.ts` (tested): computerDotsLine. _The computer opponent for Dots and Boxes, at two levels. "Chill" grabs any square it can take and otherwise plays safe when it can spot a…_
 - `dotsRules.ts` (tested): DOTS_SIZES, DOTS_RULES, DOTS_CHOICES, lineCount, other, emptyDotsState, sizeOfDots, horizontalLine, verticalLine, linesOfBox, boxesOfLine, sidesClaimed, isLineLegal, describeLine, boxName, dotsScores, dotsBoardFull, dotsWinner, applyDotsMove, isDotsState, isDotsLastMove; types: DotsSize, DotsRules, Player, DotsValue, DotsState, DotsStatus, DotsLastMove, DotsMoveResult. _Dots and Boxes rules, kept apart from the screen so they can be tested. The board is a square of size x size boxes (4, 5 or 7 a side) drawn…_
-- `drawApi.ts` (tested): fetchDrawGame, fetchDrawStamp, changedColumns, saveDrawGame, saveOwnWords; types: DrawGame. _One shared Draw & Guess row per household, like the other mini games. The state columns are the ones in drawRules._
+- `drawApi.ts` (tested): fetchDrawGame, changedColumns, saveDrawGame, saveOwnWords; types: DrawGame. _One shared Draw & Guess row per household, like the other mini games. The state columns are the ones in drawRules._
 - `drawRules.ts` (tested): other, DRAW_ROUNDS, DRAW_CHOICES, QUICK_GUESS_MS, GUESS_POINTS, CANVAS_SIZE, PAPER, INKS, ERASER, PEN_WIDTHS, MAX_POINTS, isStroke, pointCount, normalizeGuess, isRightGuess, isCloseGuess, cleanOwnWord, maxHints, maskWord, emptyDrawState, sendDrawing, openDrawing, quickMsLeft, guessWorth, takeHint, makeGuess, giveUpGuessing, isWords, isDrawState; types: Player, Stroke, DrawPhase, DrawStatus, DrawResult, DrawState. _Draw & Guess, kept apart from the screen so it can be tested. One player picks a word and draws it; the other watches the drawing and…_
 - `drawWords.ts`: WORD_PACKS, PACK_CHOICES, OWN_WORD_LEVEL, MIN_OWN_WORDS, MAX_OWN_WORDS, MAX_WORD_LENGTH, dealWords; types: WordLevel, WordPack, PackChoice, WordChoice. _The words for Draw & Guess, by pack and by how hard they are to draw. A word is worth its level in points to the drawer: easy 1, medium 2,…_
 - `gameMode.ts`: isGameMode, useGameMode; types: GameMode. _The two ways to play a mini game: with the household partner on the shared Supabase row, or against the computer on this device only. The…_
@@ -177,23 +177,24 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `reversiApi.ts`: fetchReversiGame, saveReversiGame; types: ReversiGame. _One shared Reversi row per household, exactly like pig_games: both players read and update the same row. The board is the cell array from…_
 - `reversiComputer.ts` (tested): computerReversiMove. _The computer opponent for Reversi, at two levels. "Chill" takes the move that flips the most discs, favouring a corner when the biggest…_
 - `reversiRules.ts` (tested): REVERSI_SIZES, REVERSI_RULES, REVERSI_CHOICES, other, startingBoard, sizeOfReversi, cellToCoord, flipsForMove, legalMoves, reversiScores, reversiGameOver, reversiWinner, applyReversiMove, isReversiBoard, isReversiLastMove; types: ReversiSize, ReversiRules, Player, ReversiCell, ReversiBoard, ReversiState, ReversiStatus, ReversiLastMove, ReversiMoveResult. _Reversi (Othello) rules, kept apart from the screen so they can be tested. The board is square, row-major: index = row * size + col, row 0…_
+- `sharedGame.ts` (tested): catchUp, followGame, useSharedGame, isWaiting, useCatchUp; types: GameSource. _Keeps a household's shared game row in step on both phones. Every mini game uses this; each has one row per household in its own table._
 - `ticTacToeApi.ts`: fetchTicTacToeGame, saveTicTacToeGame; types: TicTacToeGame. _One shared Tic Tac Toe row per household. Both members read and update the same row; realtime keeps their boards in step._
 - `ticTacToeComputer.ts` (tested): computerTicTacToeMove
 - `ticTacToeRules.ts` (tested): TIC_TAC_TOE_SIZES, TIC_TAC_TOE_RULES, TIC_TAC_TOE_CHOICES, other, sizeOfTicTacToe, winLengthOf, startingBoard, cellToCoord, legalMoves, findTicTacToeWinLine, vanishingCell, ticTacToeScores, applyTicTacToeMove, isTicTacToeBoard, isTicTacToeMarks, isTicTacToeState, isTicTacToeLastMove; types: TicTacToeSize, TicTacToeRules, Player, TicTacToeCell, TicTacToeBoard, TicTacToeState, TicTacToeStatus, TicTacToeLastMove, TicTacToeMoveResult. _Tic Tac Toe rules, kept apart from the screen so they can be tested. The board is square, row by row: 0 is empty, 1 is player 0, 2 is…_
 - `turnAlerts.tsx`: useTurnAlerts, AlertsSection. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
 - `undo.ts` (tested): UNDO_HISTORY_CAP, pushUndo, undoTo, undoSteps. _Snapshot-based undo for the "vs computer" mini games. Before every move (the human's and the computer's) the screen pushes the state it is…_
-- `useBankGame.ts`: useBankGame. _The household's shared Bank game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a channel…_
-- `useConnect4Game.ts`: useConnect4Game. _The household's shared Connect Four game, live-updated for both players._
-- `useDominoesGame.ts`: useDominoesGame. _The household's shared Dominoes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
-- `useDotsGame.ts`: useDotsGame. _The household's shared Dots and Boxes game, live-updated for both players. Same shape as useReversiGame, including the unique channel name:…_
-- `useDrawGame.ts`: useDrawGame, useDrawCatchUp, playDrawMove
+- `useBankGame.ts`: BANK_SOURCE, useBankGame
+- `useConnect4Game.ts`: CONNECT4_SOURCE, useConnect4Game
+- `useDominoesGame.ts`: DOMINOES_SOURCE, useDominoesGame
+- `useDotsGame.ts`: DOTS_SOURCE, useDotsGame
+- `useDrawGame.ts`: DRAW_SOURCE, useDrawGame, playDrawMove. _Your own words are saved without touching updated_at, so a word added during the partner's turn doesn't make their move look out of date._
 - `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
-- `useGomokuGame.ts`: useGomokuGame. _The household's shared Gomoku game, live-updated for both players. Same shape as useReversiGame, including the unique channel name: a…_
-- `useMancalaGame.ts`: useMancalaGame. _The household's shared Mancala game, live-updated for both players. Same shape as useConnect4Game, including the unique channel name: a…_
-- `useMealMatchGame.ts`: useMealMatchGame. _The household's shared Meal Match game, live-updated for both players. The channel name is unique per mount so a fast remount cannot attach…_
-- `usePigGame.ts`: usePigGame. _The household's shared Pig game, live-updated for both players. Same shape as useMancalaGame, including the unique channel name: a channel…_
-- `useReversiGame.ts`: useReversiGame. _The household's shared Reversi game, live-updated for both players. Same shape as usePigGame, including the unique channel name: a channel…_
-- `useTicTacToeGame.ts`: useTicTacToeGame. _The household's shared Tic Tac Toe game, live-updated for both players. The channel name is unique per mount so a fast remount cannot…_
+- `useGomokuGame.ts`: GOMOKU_SOURCE, useGomokuGame
+- `useMancalaGame.ts`: MANCALA_SOURCE, useMancalaGame
+- `useMealMatchGame.ts`: MEAL_MATCH_SOURCE, useMealMatchGame
+- `usePigGame.ts`: PIG_SOURCE, usePigGame
+- `useReversiGame.ts`: REVERSI_SOURCE, useReversiGame
+- `useTicTacToeGame.ts`: TIC_TAC_TOE_SOURCE, useTicTacToeGame
 - `useTurnCue.ts`: useTurnCue. _Cue when the turn passes to THIS phone: vibrate (Android only — WebKit never shipped the Vibration API), pulse the status pill (every…_
 - `winLength.ts` (tested): loadWinLength, saveWinLength. _The win length a device starts new Connect Four games with: how many in a row win (3 = "connect less", 4 = classic Connect Four, 5 =…_
 

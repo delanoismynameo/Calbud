@@ -27,7 +27,8 @@ import { computerTicTacToeMove } from './ticTacToeComputer'
 import { saveTicTacToeGame, type TicTacToeGame } from './ticTacToeApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useTicTacToeGame } from './useTicTacToeGame'
+import { TIC_TAC_TOE_SOURCE, useTicTacToeGame } from './useTicTacToeGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -112,6 +113,7 @@ export default function TicTacToe({ householdId, me, partner, onBack }: Props) {
   const { busy, setBusy, saveError, persist } = useGameSave(['tic-tac-toe', householdId], saveTicTacToeGame)
   const [showOptions, setShowOptions] = useState(false)
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(TIC_TAC_TOE_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   const [difficulty, switchDifficulty] = useDifficulty()
   // The board and mode new games start with on this device.
   const [options, setOptions] = useGameOptions(OPTIONS_KEY, TIC_TAC_TOE_CHOICES)

@@ -26,7 +26,8 @@ import { computerGomokuMove } from './gomokuComputer'
 import { saveGomokuGame, type GomokuGame } from './gomokuApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useGomokuGame } from './useGomokuGame'
+import { GOMOKU_SOURCE, useGomokuGame } from './useGomokuGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -138,6 +139,7 @@ export default function Gomoku({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(GOMOKU_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
   // The board and mode new games start with on this device.

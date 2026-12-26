@@ -24,7 +24,8 @@ import { computerReversiMove } from './reversiComputer'
 import { saveReversiGame, type ReversiGame } from './reversiApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useReversiGame } from './useReversiGame'
+import { REVERSI_SOURCE, useReversiGame } from './useReversiGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -140,6 +141,7 @@ export default function Reversi({ householdId, me, partner, onBack }: Props) {
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(REVERSI_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   // How hard the computer plays (shared by all the mini games).
   const [difficulty, switchDifficulty] = useDifficulty()
   // The board and mode new games start with on this device.

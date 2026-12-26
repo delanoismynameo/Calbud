@@ -9,7 +9,8 @@ import { saveMancalaGame, type MancalaGame } from './mancalaApi'
 import { emptyTracker, ingest, replayLanded, type QueuedReplay, type ReplayTracker } from './remoteSow'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useMancalaGame } from './useMancalaGame'
+import { MANCALA_SOURCE, useMancalaGame } from './useMancalaGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { formatClock, timerRemaining, type GameTimer } from './connect4'
 import { gameOutcome, tallyLine } from './gameOutcome'
@@ -186,10 +187,14 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // new one only appears once the last seed has landed.
   const [heldGame, setHeldGame] = useState<MancalaGame | null>(null)
   const game = heldGame ?? sharedGame
-  const { busy, setBusy, saveError, persist } = useGameSave(['mancala', householdId], saveMancalaGame)
+  const { busy: saving, setBusy, saveError, persist } = useGameSave(['mancala', householdId], saveMancalaGame)
+  // True while the seeds of your own move fly. The move is saved meanwhile.
+  const [sowing, setSowing] = useState(false)
+  const busy = saving || sowing
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(MANCALA_SOURCE, householdId, mode === 'partner' && isWaiting(sharedGame, me.id))
   // The board size this device starts new games with (standard 6 pits with
   // 4 seeds, or super 8 pits with 6), remembered across reloads.
   const [boardSizePref, setBoardSizePref] = useState<BoardSize>(() => loadBoardSize(SIZE_KEY))
@@ -340,6 +345,8 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // the current one lands instead of snapping the board.
   const trackerRef = useRef<ReplayTracker>(emptyTracker())
   const replayRunning = useRef(false)
+  // Your own move once it is saved, until the screen has caught up to it.
+  const sownRef = useRef<MancalaGame | null>(null)
 
   // Fly one replayed move, then land it: catch up to the board it produced
   // and replay a queued extra turn when remoteSow hands one back.
@@ -367,6 +374,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       // plays the computer: stay current with its row, but show no animation
       // and hold no board on this screen.
       trackerRef.current = g ? { seenAt: g.updated_at, caughtUp: g, queued: null } : emptyTracker()
+      sownRef.current = null
       setHeldGame(null)
       return
     }
@@ -375,7 +383,17 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       setHeldGame(null)
       return
     }
+    // Your own seeds are still flying over the old board. This runs again when
+    // they have landed.
+    if (sowing) return
     const canAnimate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const sown = sownRef.current
+    if (sown) {
+      // The partner may have answered already: their move starts from the
+      // board yours left.
+      sownRef.current = null
+      trackerRef.current = ingest(trackerRef.current, sown, myPlayer, false, canAnimate).tracker
+    }
     const { tracker, step } = ingest(trackerRef.current, g, myPlayer, replayRunning.current, canAnimate)
     trackerRef.current = tracker
     if (step.kind === 'show') {
@@ -384,7 +402,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     }
     if (step.kind === 'queued') return
     startReplay(step)
-  }, [sharedGame, myPlayer, mode])
+  }, [sharedGame, myPlayer, mode, sowing])
 
   const statusText = !view
     ? null
@@ -678,17 +696,17 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     unlockAudio()
     const outcome = applyMancalaMove(view.board, pit, myPlayer, view.size)
     if (!outcome) return
-    // Fly the seeds around the board first (unless the user prefers reduced
-    // motion), then save the move once the last seed has landed.
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setBusy(true)
-      try {
-        await animateMove(view.board, pit, myPlayer, view.size)
-      } finally {
-        setBusy(false)
-      }
-    }
+    // The seeds fly around the board, unless the user prefers reduced motion.
+    const canAnimate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (mode === 'computer') {
+      if (canAnimate) {
+        setBusy(true)
+        try {
+          await animateMove(view.board, pit, myPlayer, view.size)
+        } finally {
+          setBusy(false)
+        }
+      }
       setLocalOutcome(outcome, pit, myPlayer)
       return
     }
@@ -714,9 +732,26 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         : null,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not make that move. Try again.')
-    // The move hands the turn over unless the game just ended: nudge their phone.
-    if (saved && next.status === 'playing') void notifyTurnPush(householdId, session?.access_token, 'mancala')
+    const save = async () => {
+      const saved = await persist(next, 'Could not make that move. Try again.')
+      // The move hands the turn over unless the game just ended: nudge their phone.
+      if (saved && next.status === 'playing') void notifyTurnPush(householdId, session?.access_token, 'mancala')
+      return saved
+    }
+    if (!canAnimate) {
+      await save()
+      return
+    }
+    // Save while the seeds fly, so the partner doesn't wait for them. This
+    // screen keeps the old board until the last seed has landed.
+    setSowing(true)
+    setHeldGame(game)
+    try {
+      const [saved] = await Promise.all([save(), animateMove(view.board, pit, myPlayer, view.size)])
+      if (saved) sownRef.current = next
+    } finally {
+      setSowing(false)
+    }
   }
 
   const newGame = async () => {

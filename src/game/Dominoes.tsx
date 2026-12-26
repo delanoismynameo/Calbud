@@ -26,7 +26,8 @@ import { layoutChain, tableWidth } from './dominoesLayout'
 import { saveDominoesGame, type DominoesGame } from './dominoesApi'
 import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
-import { useDominoesGame } from './useDominoesGame'
+import { DOMINOES_SOURCE, useDominoesGame } from './useDominoesGame'
+import { isWaiting, useCatchUp } from './sharedGame'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -104,6 +105,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
   const { busy, saveError, persist } = useGameSave(['dominoes', householdId], saveDominoesGame)
   const [showOptions, setShowOptions] = useState(false)
   const [mode, switchMode] = useGameMode(MODE_KEY)
+  useCatchUp(DOMINOES_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   const [difficulty, switchDifficulty] = useDifficulty()
   // The set and mode new games start with on this device.
   const [options, setOptions] = useGameOptions(OPTIONS_KEY, DOMINOES_CHOICES)
