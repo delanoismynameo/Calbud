@@ -4,7 +4,7 @@ import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
 // The board and mode this device starts new games with, remembered under each
 // game's own key. `choices` lists every allowed value per option; the first
 // one of each is the default, and stands in for a missing or unknown value.
-type Choices = Record<string, readonly (string | number)[]>
+export type Choices = Record<string, readonly (string | number)[]>
 export type OptionsOf<C extends Choices> = { [K in keyof C]: C[K][number] }
 
 export function readOptions<C extends Choices>(value: unknown, choices: C): OptionsOf<C> {

@@ -50,6 +50,9 @@ export async function saveConnect4Game(game: Connect4Game): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+// The mini games by the id the edge function, the links and the saves use.
+export type GameId = 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw'
+
 // Nudges the opponent's phone that it is their turn, through the
 // connect4-turn-push edge function (shared by all mini games: `game` picks
 // the table and the notification title). Best effort: every failure is
@@ -57,7 +60,7 @@ export async function saveConnect4Game(game: Connect4Game): Promise<void> {
 export async function notifyTurnPush(
   householdId: string,
   token: string | null | undefined,
-  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw' = 'connect4',
+  game: GameId = 'connect4',
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) return
@@ -80,7 +83,7 @@ export async function notifyTurnPush(
 export async function notifyGameOverPush(
   householdId: string,
   token: string | null | undefined,
-  game: 'connect4' | 'mancala' | 'pig' | 'meal-match' | 'reversi' | 'dots' | 'tic-tac-toe' | 'gomoku' | 'dominoes' | 'bank' | 'draw' = 'connect4',
+  game: GameId = 'connect4',
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   if (!token) return

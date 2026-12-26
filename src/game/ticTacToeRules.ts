@@ -130,11 +130,6 @@ export function isTicTacToeMarks(value: unknown, board: TicTacToeBoard): value i
   )
 }
 
-export function isTicTacToeState(value: unknown): value is TicTacToeState {
-  if (!isRecord(value)) return false
-  return isTicTacToeBoard(value.board) && (value.turn === 0 || value.turn === 1)
-}
-
 export function isTicTacToeLastMove(value: unknown): value is TicTacToeLastMove {
   if (!isRecord(value)) return false
   return (
