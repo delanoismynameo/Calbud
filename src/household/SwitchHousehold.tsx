@@ -38,7 +38,7 @@ export default function SwitchHousehold() {
       <p className="text-sm text-muted">Use this if your partner already made a household. Your food log, saved foods and meal prep move with you, and this household is deleted.</p>
       <div><label htmlFor="switch-code" className="block text-muted mb-1">Partner's invite code</label>
         <input id="switch-code" type="text" value={code} onChange={(e) => setCode(e.target.value)}
-          autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={20} className={inputClass} /></div>
+          autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={32} className={inputClass} /></div>
       <button type="submit" disabled={running} className={primaryClass}>
         {running ? 'Joining…' : 'Join'}
       </button>

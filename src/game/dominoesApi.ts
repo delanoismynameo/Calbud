@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { DominoesLastMove, DominoesState, DominoesStatus, Player } from './dominoesRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Dominoes row per household, like the other mini games: both
 // players read and update it. The whole deal is on the row; the screen shows
@@ -27,9 +28,8 @@ export async function fetchDominoesGame(householdId: string): Promise<DominoesGa
   return data
 }
 
-export async function saveDominoesGame(game: DominoesGame): Promise<void> {
-  const { error } = await supabase
-    .from('dominoes_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveDominoesGame(before: DominoesGame | null, next: DominoesGame): Promise<void> {
+  await saveGameRow('dominoes_games', before, next)
 }

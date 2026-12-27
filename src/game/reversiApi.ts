@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { ReversiLastMove, ReversiStatus, Player, ReversiBoard, ReversiRules } from './reversiRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Reversi row per household, exactly like pig_games: both players
 // read and update the same row. The board is the cell array from
@@ -36,9 +37,8 @@ export async function fetchReversiGame(householdId: string): Promise<ReversiGame
   return data
 }
 
-export async function saveReversiGame(game: ReversiGame): Promise<void> {
-  const { error } = await supabase
-    .from('reversi_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveReversiGame(before: ReversiGame | null, next: ReversiGame): Promise<void> {
+  await saveGameRow('reversi_games', before, next)
 }

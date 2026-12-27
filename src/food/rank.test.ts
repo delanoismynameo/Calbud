@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { words, splitQuery, matchScore, rankResults } from './rank'
+import { words, splitQuery, matchScore, rankResults, startsWords } from './rank'
 import type { FoodResult } from './types'
 
 function food(
@@ -140,5 +140,31 @@ describe('rankResults', () => {
 
     expect(input[0]).toBe(originalFirst)
     expect(input.length).toBe(2)
+  })
+})
+
+describe('words and their plurals', () => {
+  const pairs = [
+    ['berry', 'Berries'], ['cherry', 'Cherries'], ['anchovy', 'Anchovies'], ['curry', 'Curries'], ['fry', 'Fries'],
+    ['cookie', 'Cookies'], ['brownie', 'Brownies'], ['veggie', 'Veggies'], ['smoothie', 'Smoothies'], ['pie', 'Pies'], ['egg', 'Eggs'],
+  ]
+
+  it.each(pairs)('%s and %s find each other', (one, many) => {
+    expect(words(one)).toEqual(words(many))
+    expect(matchScore(food(many), one)).toBe(2)
+    expect(matchScore(food(one), many)).toBe(2)
+    expect(startsWords(one, many)).toBe(true)
+    expect(startsWords(many, one)).toBe(true)
+  })
+
+  it.each(pairs)('%s: %s stays found while it is being typed', (_one, many) => {
+    for (let n = 1; n <= many.length; n++) expect(startsWords(many.slice(0, n), many), many.slice(0, n)).toBe(true)
+  })
+
+  it('needs every word, and finds nothing for an empty search', () => {
+    expect(startsWords('mixed berry', 'Berries, mixed')).toBe(true)
+    expect(startsWords('mixed berry', 'Berries')).toBe(false)
+    expect(startsWords('pie', 'Pickle')).toBe(false)
+    expect(startsWords(' ', 'Berries')).toBe(false)
   })
 })

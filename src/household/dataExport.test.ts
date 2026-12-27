@@ -30,6 +30,30 @@ describe('dataExport', () => {
     expect(csvCell(null)).toBe('')
   })
 
+  it('csvCell puts a quote in front of text that would run as a formula', () => {
+    expect(csvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)")
+    expect(csvCell('+1 hidden')).toBe("'+1 hidden")
+    expect(csvCell('-hidden')).toBe("'-hidden")
+    expect(csvCell('@cmd|calc')).toBe("'@cmd|calc")
+    expect(csvCell('\tvalue')).toBe("'\tvalue")
+    expect(csvCell('\rvalue')).toBe('"\'\rvalue"')
+    // Quoting for commas still applies on top of the prefix.
+    expect(csvCell('=A1,B2')).toBe('"\'=A1,B2"')
+  })
+
+  it('csvCell keeps numbers, also negative ones, unchanged', () => {
+    expect(csvCell(-5)).toBe('-5')
+    expect(csvCell(-0.5)).toBe('-0.5')
+    expect(csvCell(0)).toBe('0')
+    expect(csvCell(42.3)).toBe('42.3')
+  })
+
+  it('a formula-looking food name is prefixed inside the CSV line', () => {
+    const csv = mealLogsCsv([log({ name: '=DROP TABLE x' })])
+    const lines = csv.split('\r\n').filter(l => l.length)
+    expect(lines[1]).toBe('2026-10-29,lunch,\'=DROP TABLE x,150,195,4,42.3,0.4')
+  })
+
   it('mealLogsCsv([log()])', () => {
     expect(mealLogsCsv([log()])).toBe(
       'date,meal,food,grams,calories,protein_g,carbs_g,fat_g\r\n2026-10-29,lunch,Rice,150,195,4,42.3,0.4\r\n',

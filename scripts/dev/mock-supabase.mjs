@@ -363,6 +363,23 @@ http.createServer((req, res) => {
       if (req.method === 'DELETE') hit.forEach((r) => activities.splice(activities.indexOf(r), 1))
       return send(res, 200, hit.map((r) => ({ id: r.id })))
     }
+    // add_grocery_extras: adds each item's amount to the household's line with the same key.
+    if (url.pathname === '/rest/v1/rpc/add_grocery_extras') {
+      const mine = profiles[ME].household_id
+      if (!mine) return pgErr(res, 'add_grocery_extras: join or create a household first')
+      const { p_week_start, p_items } = JSON.parse(body)
+      for (const item of p_items) {
+        const old = groceryExtras.find((g) => g.household_id === mine && g.week_start === p_week_start && g.key === item.key)
+        if (!old) groceryExtras.push({ created_at: new Date().toISOString(), household_id: mine, week_start: p_week_start, ...item })
+        else old.qty = old.qty == null || item.qty == null ? null : Math.round((old.qty + item.qty) * 100) / 100
+      }
+      return send(res, 204)
+    }
+    // Shared games: a plain insert (no on_conflict) fails when the household already has a row.
+    const gameRows = { connect4_games: connect4Games, mancala_games: mancalaGames, pig_games: pigGames, meal_match_games: mealMatchGames, reversi_games: reversiGames, dots_games: dotsGames, tic_tac_toe_games: ticTacToeGames, gomoku_games: gomokuGames, dominoes_games: dominoesGames, bank_games: bankGames }[url.pathname.replace('/rest/v1/', '')]
+    if (gameRows && req.method === 'POST' && !url.searchParams.has('on_conflict') && gameRows.some((g) => g.household_id === profiles[ME].household_id)) {
+      return send(res, 409, { code: '23505', message: 'duplicate key value violates unique constraint', details: null, hint: null })
+    }
     // connect4_games: one shared row per household; POST is an upsert on household_id,
     // and anyone in the household reads and changes it (like meal_prep).
     if (url.pathname === '/rest/v1/connect4_games') {

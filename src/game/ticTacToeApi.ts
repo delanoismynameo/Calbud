@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { Player, TicTacToeBoard, TicTacToeLastMove, TicTacToeStatus, TicTacToeRules } from './ticTacToeRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Tic Tac Toe row per household. Both members read and update the
 // same row; realtime keeps their boards in step.
@@ -33,9 +34,8 @@ export async function fetchTicTacToeGame(householdId: string): Promise<TicTacToe
   return data
 }
 
-export async function saveTicTacToeGame(game: TicTacToeGame): Promise<void> {
-  const { error } = await supabase
-    .from('tic_tac_toe_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveTicTacToeGame(before: TicTacToeGame | null, next: TicTacToeGame): Promise<void> {
+  await saveGameRow('tic_tac_toe_games', before, next)
 }

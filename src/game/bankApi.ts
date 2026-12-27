@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import type { BankLastAction, BankState, BankStatus } from './bankRules'
 import type { Player } from './pigRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Bank row per household, exactly like pig_games: both players
 // read and update the same row. The state columns are the ones in bankRules.
@@ -30,9 +31,8 @@ export async function fetchBankGame(householdId: string): Promise<BankGame | nul
   return data
 }
 
-export async function saveBankGame(game: BankGame): Promise<void> {
-  const { error } = await supabase
-    .from('bank_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveBankGame(before: BankGame | null, next: BankGame): Promise<void> {
+  await saveGameRow('bank_games', before, next)
 }

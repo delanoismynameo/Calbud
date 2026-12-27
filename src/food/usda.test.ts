@@ -282,6 +282,47 @@ describe('lookupUsdaBarcode', () => {
   })
 })
 
+describe('energy above 950 from nutrient 1008 is kJ', () => {
+  function item(energy: { nutrientId: number; value: number }): Record<string, unknown> {
+    return {
+      fdcId: 999998,
+      description: 'Test food',
+      foodNutrients: [
+        { nutrientId: 1003, value: 10 },
+        { nutrientId: 1004, value: 5 },
+        { nutrientId: 1005, value: 20 },
+        energy,
+      ],
+    }
+  }
+
+  it('a 1008 energy of 1580 (fdcId 1995469) is kJ: 1580 / 4.184 rounded to 378', () => {
+    const result = normalizeUsdaFood(item({ nutrientId: 1008, value: 1580 }))
+    expect(result!.kcal100g).toBe(Math.round(1580 / 4.184))
+    expect(result!.kcal100g).toBe(378)
+  })
+
+  it('the real 1995469 fixture, with protein added, gives the converted energy', () => {
+    const data = loadFixture('usda-branded-oatmeal.json') as { foods: Record<string, unknown>[] }
+    const raw = JSON.parse(JSON.stringify(data.foods[0])) as Record<string, unknown>
+    const nutrients = raw.foodNutrients as { nutrientId: number; value: number }[]
+    expect(nutrients.find(n => n.nutrientId === 1008)?.value).toBe(1580)
+    nutrients.push({ nutrientId: 1003, value: 12 })
+    const result = normalizeUsdaFood(raw)
+    expect(result!.kcal100g).toBe(378)
+  })
+
+  it('an energy of 950 or less stays as kcal', () => {
+    expect(normalizeUsdaFood(item({ nutrientId: 1008, value: 950 }))!.kcal100g).toBe(950)
+    expect(normalizeUsdaFood(item({ nutrientId: 1008, value: 250 }))!.kcal100g).toBe(250)
+  })
+
+  it('2047 and 2048 ARE kcal at USDA and stay as they are, even above 950', () => {
+    expect(normalizeUsdaFood(item({ nutrientId: 2047, value: 1200 }))!.kcal100g).toBe(1200)
+    expect(normalizeUsdaFood(item({ nutrientId: 2048, value: 1000 }))!.kcal100g).toBe(1000)
+  })
+})
+
 describe('normalizeUsdaFood liquids', () => {
   it('a serving in ml makes the food an ml food', () => {
     const data = loadFixture('usda-search-egg.json') as Record<string, unknown>

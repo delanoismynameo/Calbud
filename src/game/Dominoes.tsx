@@ -212,7 +212,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
       wins_two: wins[1],
       last_move: lastMove,
       updated_at: new Date().toISOString(),
-    }, 'Could not make that move. Try again.')
+    }, 'Could not make that move. Try again.', game)
     if (saved && !result.finished && result.state.turn !== myPlayer) {
       void notifyTurnPush(householdId, session?.access_token, 'dominoes')
     }
@@ -284,7 +284,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
     if (vsComputer) {
       if (local) storeLocal({ ...local, state: dealDominoes(local.startedBy, Math.random, next), lastMove: null, history: [] })
     } else if (game) {
-      void persist({ ...game, ...dealDominoes(game.started_by, Math.random, next), updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+      void persist({ ...game, ...dealDominoes(game.started_by, Math.random, next), updated_at: new Date().toISOString() }, 'Could not change that. Try again.', game)
     }
   }
   const lockOptions = busy || (!vsComputer && !!view && !untouched)
@@ -311,7 +311,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
       wins_two: game?.wins_two ?? 0,
       last_move: null,
       updated_at: new Date().toISOString(),
-    }, 'Could not start a new game. Try again.')
+    }, 'Could not start a new game. Try again.', game)
     if (saved && game) void notifyTurnPush(householdId, session?.access_token, 'dominoes')
   }
 
@@ -332,7 +332,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
       wins_two: wins[1],
       last_move: null,
       updated_at: new Date().toISOString(),
-    }, 'Could not record the resignation. Try again.')
+    }, 'Could not record the resignation. Try again.', game)
   }
 
   // A shared game that just ended nudges the partner's phone once; the edge

@@ -86,7 +86,7 @@ export default function HouseholdStep({ onBack }: { onBack: () => void }) {
         <form onSubmit={handleJoin} className="space-y-3">
           <div><label htmlFor="code" className="block text-muted text-sm mb-1">Invite code</label>
             <input id="code" type="text" value={code} onChange={(e) => setCode(e.target.value)}
-              autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={20} className={inputClass} /></div>
+              autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={32} className={inputClass} /></div>
           <button type="submit" disabled={running} className={primaryClass}>
             {running ? 'Joining…' : 'Join'}
           </button>

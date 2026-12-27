@@ -41,9 +41,9 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useActivityWeek.ts`: useActivityWeek
 
 ### src/auth/
-- `AuthProvider.tsx`: useAuth, AuthProvider
+- `AuthProvider.tsx`: useAuth, firstSession, AuthProvider
 - `AuthScreen.tsx`: AuthScreen (default)
-- `ResetPassword.tsx`: ResetPassword (default)
+- `ResetPassword.tsx`: ResetPassword (default), leaveRecovery. _Leave the "Set new password" screen and go back to the sign-in screen: sign out of the (possibly expired) recovery session, then clear…_
 
 ### src/calendar/
 - `exportWeek.ts` (tested): activityEvents, exportFileName, isPhoneOrTablet, deliverIcs; types: DeliverResult, ShareNav
@@ -60,7 +60,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `kcalApi.ts`: fetchHouseholdKcal. _The household's meal_logs rows (only user_id, logged_on, kcal) with logged_on from `from` to `to`, both included._
 - `stats.ts` (tested): kcalByUserDay, lastWeek, averageKcal, onTarget, streak; types: KcalRow, ByDay
 - `streakText.ts` (tested): streakText
-- `useHouseholdKcal.ts`: useHouseholdKcal. _The last 60 days (addDays(today, -59) to today) of household kcal, grouped with kcalByUserDay._
+- `useHouseholdKcal.ts`: useHouseholdKcal. _The 61 days (addDays(today, -60) to today) of household kcal, grouped with kcalByUserDay. One day more than the streak window: when nobody…_
 
 ### src/food/
 - `BarcodeScanner.tsx`: BarcodeScanner (default)
@@ -87,11 +87,11 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `label.ts` (tested): formatAmount, labelRows, servingLine; types: LabelKey, LabelRow, LabelInput
 - `labelEdit.ts` (tested): editUnit, applyLabelEdit, applyServingEdit; types: EditKey
 - `labelPreview.ts` (tested): previewLabel; types: PreviewInput
-- `logFood.ts`: logFood
+- `logFood.ts` (tested): logFood
 - `nativeBarcode.ts` (tested): browserDetector, startNativeReader, fallbackDetector; types: NativeDetector, DetectorClass. _Chrome on Android has the phone's own barcode reader (BarcodeDetector). It reads small codes, like an 8-digit gum barcode, that the zxing…_
 - `nutrition.ts` (tested): scaleNutrition
 - `off.ts` (tested): offServingLabel, normalizeOffProduct, searchOff, lookupBarcode
-- `rank.ts` (tested): COOKING_WORDS, words, splitQuery, matchScore, rankResults
+- `rank.ts` (tested): COOKING_WORDS, words, startsWords, splitQuery, matchScore, rankResults
 - `recents.ts` (tested): foodResultFromRow, recentFoods; types: FoodRowFromDb, RecentLogRow
 - `recipe.ts` (tested): ingredientGrams, recipeTotals, recipeError, recipeFood, cleanRecipe; types: RecipeTotals
 - `recipeDraft.ts` (tested): readAmount, startAmount, ingredientUnit, ingredientLine, yieldFrom. _Reading a typed number: trim, replace one ',' with '.', Number(). Usable when finite and > 0; otherwise null._
@@ -165,7 +165,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `gomokuRules.ts` (tested): GOMOKU_SIZES, GOMOKU_WIN_LENGTHS, DEFAULT_WIN_LENGTH, GOMOKU_CHOICES, other, sizeOfGomoku, isGomokuWinLength, cellToCoord, emptyGomokuBoard, legalMoves, winningLine, gomokuScores, applyGomokuMove, isGomokuBoard, isGomokuLastMove; types: GomokuSize, GomokuWinLength, Player, GomokuCell, GomokuBoard, GomokuState, GomokuStatus, GomokuLastMove, GomokuMoveResult. _Gomoku rules, kept apart from the screen so they can be tested. The board is square, row by row: index = row * size + col, row 0 is the…_
 - `lineSearch.ts`: linesOf, winsAt, findLine, cellWorth, boardWorth; types: Stone. _Shared by the Gomoku and Tic Tac Toe computers: which straight runs of `win` cells exist on a size x size board, and how promising they…_
 - `localGame.ts` (tested): isRecord, loadLocalGame, saveLocalGame; types: LocalStorageLike. _Storage for the "vs computer" games. Those games live on this device only: they never touch the shared Supabase rows, so they can run while…_
-- `mancalaApi.ts`: fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row._
+- `mancalaApi.ts` (tested): fetchMancalaGame, saveMancalaGame; types: MancalaGame. _One shared Mancala row per household, exactly like connect4_games: both players read and update the same row._
 - `mancalaComputer.ts` (tested): computerPit. _The computer opponent for Mancala (Kalah), under the same rules the app plays: no captures, and a last seed landing in your own store buys…_
 - `mancalaRules.ts` (tested): PITS_PER_SIDE, SEEDS_PER_PIT, MANCALA_SLOTS, SUPER_PITS_PER_SIDE, SUPER_SEEDS_PER_PIT, SUPER_MANCALA_SLOTS, ZIGZAG_COLUMNS, slotsForSize, mancalaConfig, sizeOfBoard, isMancalaBoard, sizeOfGameRow, other, pitsOf, zigzagColumnsFor, storeSlotsOf, storeOf, opponentStoreOf, emptyMancalaBoard, sideEmpty, applyMancalaMove, mancalaScores, needsRemoteSowAnimation, mancalaSowPath; types: Player, MancalaBoard, MancalaStatus, MancalaConfig, MoveOutcome, LastMove, SowPath. _Mancala (Kalah) rules, kept apart from the screen so they can be tested. There are two classic board sizes: the standard 14 slots (indices…_
 - `match.ts` (tested): other, viewOfRow, newRow, playRow, resignRow, rematchRow, reoptionRow, viewOfLocal, readLocal, newLocal, playLocal, undoLocal, resignLocal, reoptionLocal, isUntouched; types: Player, MatchStatus, MatchRow, MatchView, LocalMatch, MoveOutcome, MatchRules. _The match around a board game: whose turn it is, who won, the tally, who starts next, undo and giving up. It is the same for every game…_
@@ -182,11 +182,13 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `reversiComputer.ts` (tested): computerReversiMove. _The computer opponent for Reversi, at two levels. "Chill" takes the move that flips the most discs, favouring a corner when the biggest…_
 - `reversiMatch.ts`: REVERSI
 - `reversiRules.ts` (tested): REVERSI_SIZES, REVERSI_RULES, REVERSI_CHOICES, other, startingBoard, sizeOfReversi, cellToCoord, flipsForMove, legalMoves, reversiScores, reversiGameOver, reversiWinner, applyReversiMove, isReversiBoard, isReversiLastMove; types: ReversiSize, ReversiRules, Player, ReversiCell, ReversiBoard, ReversiState, ReversiStatus, ReversiLastMove, ReversiMoveResult. _Reversi (Othello) rules, kept apart from the screen so they can be tested. The board is square, row-major: index = row * size + col, row 0…_
+- `saveGameRow.ts` (tested): GAME_MOVED_ON, saveGameRow; types: GameRow. _Saving a shared game row without clobbering the other phone. Both partners write the same row (one per household), so a save made from a…_
 - `sharedGame.ts` (tested): catchUp, followGame, useSharedGame, isWaiting, useCatchUp; types: GameSource. _Keeps a household's shared game row in step on both phones. Every mini game uses this; each has one row per household in its own table._
 - `ticTacToeApi.ts`: fetchTicTacToeGame, saveTicTacToeGame; types: TicTacToeGame. _One shared Tic Tac Toe row per household. Both members read and update the same row; realtime keeps their boards in step._
 - `ticTacToeComputer.ts` (tested): computerTicTacToeMove
 - `ticTacToeMatch.ts`: TIC_TAC_TOE
 - `ticTacToeRules.ts` (tested): TIC_TAC_TOE_SIZES, TIC_TAC_TOE_RULES, TIC_TAC_TOE_CHOICES, other, sizeOfTicTacToe, winLengthOf, startingBoard, cellToCoord, legalMoves, findTicTacToeWinLine, vanishingCell, ticTacToeScores, applyTicTacToeMove, isTicTacToeBoard, isTicTacToeMarks, isTicTacToeLastMove; types: TicTacToeSize, TicTacToeRules, Player, TicTacToeCell, TicTacToeBoard, TicTacToeState, TicTacToeStatus, TicTacToeLastMove, TicTacToeMoveResult. _Tic Tac Toe rules, kept apart from the screen so they can be tested. The board is square, row by row: 0 is empty, 1 is player 0, 2 is…_
+- `timeoutRow.ts` (tested): timeoutRow; types: TimedGameRow. _A clock that hits zero ends the game: the side to move loses on time and the other player wins. Both phones notice the timeout and both may…_
 - `turnAlerts.tsx`: useTurnAlerts, AlertsSection. _The turn-alerts settings both mini games share: the device's chime opt-in (localStorage) and the push opt-in (a flag on the profile, read…_
 - `undo.ts` (tested): UNDO_HISTORY_CAP, pushUndo, undoTo, undoSteps. _Snapshot-based undo for the "vs computer" mini games. Before every move (the human's and the computer's) the screen pushes the state it is…_
 - `useBankGame.ts`: BANK_SOURCE, useBankGame
@@ -194,7 +196,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `useDominoesGame.ts`: DOMINOES_SOURCE, useDominoesGame
 - `useDotsGame.ts`: DOTS_SOURCE, useDotsGame
 - `useDrawGame.ts`: DRAW_SOURCE, useDrawGame, playDrawMove. _Your own words are saved without touching updated_at, so a word added during the partner's turn doesn't make their move look out of date._
-- `useGameSave.ts`: useGameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
+- `useGameSave.ts` (tested): createGameSave, useGameSave; types: GameSave. _Saving a shared game row. Shows the new state right away (realtime keeps the other phone in step) and remembers whether the last save…_
 - `useGomokuGame.ts`: GOMOKU_SOURCE, useGomokuGame
 - `useMancalaGame.ts`: MANCALA_SOURCE, useMancalaGame
 - `useMatch.ts`: useMatch; types: MatchProps, Match
@@ -262,10 +264,10 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `RecipeList.tsx`: RecipeList (default)
 - `RepeatButton.tsx`: RepeatButton (default)
 - `dishFood.ts` (tested): emptyDish, isDishBlank, dishFromFood, kcalPerServing, parseDish; types: DishInput
-- `extras.ts` (tested): mergeExtras, removeExtra
+- `extras.ts` (tested): removeExtra
 - `formValidation.ts` (tested): parsePrepForm, prepFormFrom; types: PrepFormInput, PrepFields
 - `grocery.ts` (tested): groceryList, formatGroceryItem, groceryKey, filterGroceryItems, missingPlanItems; types: GroceryItem
-- `groceryApi.ts`: fetchGroceryExtras, upsertGroceryExtras, deleteGroceryExtra, fetchGroceryTicks, addGroceryTicks, removeGroceryTick, clearGroceryTicks
+- `groceryApi.ts`: fetchGroceryExtras, deleteGroceryExtra, fetchGroceryTicks, addGroceryTicks, removeGroceryTick, clearGroceryTicks
 - `ingredients.ts` (tested): UNITS, parseIngredients, formatIngredients
 - `prepApi.ts`: insertPreps, fetchPrepWeek, insertPrep, updatePrep, deletePrep, saveDishFood, fetchAllPreps
 - `recipes.ts` (tested): recipesFrom; types: Recipe
@@ -274,7 +276,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `types.ts`: types: Ingredient, MealPrep, PrepFields
 - `useAllPreps.ts`: useAllPreps
 - `useDishFoods.ts`: useDishFoods
-- `useGrocery.ts`: useGroceryExtras, useGroceryTicks, useAddGroceryExtras, useRemoveGroceryExtra, useToggleGroceryTick, useSetGroceryTicks, useClearGroceryTicks
+- `useGrocery.ts` (tested): useGroceryExtras, useGroceryTicks, addGroceryExtrasRpc, useAddGroceryExtras, useRemoveGroceryExtra, useToggleGroceryTick, useSetGroceryTicks, useClearGroceryTicks
 - `useGroceryRealtime.ts`: useGroceryRealtime
 - `usePrepRealtime.ts`: usePrepRealtime
 - `usePrepWeek.ts`: usePrepWeek
@@ -350,3 +352,5 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `20261224000000_four_mini_games.sql`
 - `20261225000000_pig_modes_and_bank.sql`
 - `20261225100000_draw_and_guess.sql`
+- `20270101000001_household_switch_photos.sql`
+- `20270102000001_add_grocery_extras.sql`

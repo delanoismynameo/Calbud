@@ -50,6 +50,8 @@ await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '202610280000
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261028000002_prep_food.sql'), 'utf8'));
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261029000001_menu.sql'), 'utf8'));
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261029000002_extras.sql'), 'utf8'));
+// Grocery list (grocery_extras / grocery_ticks); needed by the add_grocery_extras checks below.
+await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261030000001_grocery.sql'), 'utf8'));
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261102000000_add_reminder_time.sql'), 'utf8'));
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261102000001_reminder_privileges.sql'), 'utf8'));
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261102000002_push_subscriptions.sql'), 'utf8'));
@@ -76,6 +78,11 @@ grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
 `);
 await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20261105000000_photos.sql'), 'utf8'));
+// Photos survive a household switch: redefines join_household (records the move) and
+// widens the select/update/delete storage policies to folders the new household inherited.
+await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20270101000001_household_switch_photos.sql'), 'utf8'));
+// add_grocery_extras, the one-step grocery-list merge.
+await db.exec(readFileSync(resolve(root, 'supabase', 'migrations', '20270102000001_add_grocery_extras.sql'), 'utf8'));
 
 // ---- as(): act as a user ---------------------------------------------------
 // Runs one statement as `userId` (null = anon) inside its own transaction:
@@ -676,6 +683,151 @@ const carolHouseholdId = (await db.query('select household_id from profiles wher
   const foodCol = await as(ALICE, "select photo_url from foods limit 1");
   const prepCol = await as(ALICE, "select photo_url from meal_prep limit 1");
   ok('foods and meal_prep have photo_url', foodCol.error === undefined && prepCol.error === undefined, `${foodCol.error ?? ''} ${prepCol.error ?? ''}`);
+}
+
+// ---- Photos after a household switch (migration 20270101000001) ----------------
+{
+  const HERB = '00000000-0000-0000-0000-000000000011';
+  const PETE = '00000000-0000-0000-0000-000000000012';
+  const ZOE = '00000000-0000-0000-0000-000000000013';
+  await newUser(HERB, 'herb@example.com', '{"display_name":"Herb"}');
+  await newUser(PETE, 'pete@example.com', '{"display_name":"Pete"}');
+  await newUser(ZOE, 'zoe@example.com', '{"display_name":"Zoe"}');
+
+  const herbCreate = await as(HERB, "select create_household('Herb')");
+  const peteCreate = await as(PETE, "select create_household('Pete')");
+  if (herbCreate.error) throw new Error(`setup failed: Herb create_household: ${herbCreate.error}`);
+  if (peteCreate.error) throw new Error(`setup failed: Pete create_household: ${peteCreate.error}`);
+  const herbHh = (await db.query('select household_id from profiles where id = $1', [HERB])).rows[0].household_id;
+  const peteHh = (await db.query('select household_id from profiles where id = $1', [PETE])).rows[0].household_id;
+  const zoeHh = (await db.query('select household_id from profiles where id = $1', [ZOE])).rows[0].household_id;
+
+  // Herb's photos, and a prep session and a food that use them.
+  const dishPath = `${herbHh}/dish.jpg`;
+  const secondPath = `${herbHh}/second.jpg`;
+  const upDish = await as(HERB, "insert into storage.objects (bucket_id, name) values ('household_photos', $1)", [dishPath]);
+  const upSecond = await as(HERB, "insert into storage.objects (bucket_id, name) values ('household_photos', $1)", [secondPath]);
+  const prep = await as(HERB,
+    `insert into meal_prep (household_id, title, scheduled_date, photo_url) values ($1, 'Herb Prep', '2026-10-28', $2) returning id`,
+    [herbHh, dishPath]);
+  const food = await as(HERB,
+    `insert into foods (household_id, source, source_id, name, kcal_100g, protein_100g, carbs_100g, fat_100g, photo_url)
+     values ($1, 'custom', 'herb-dish', 'Herb Dish', 100, 5, 5, 5, $2) returning id`,
+    [herbHh, secondPath]);
+  ok('setup: Herb uploads two photos linked to a prep and a food',
+     upDish.error === undefined && upSecond.error === undefined && prep.error === undefined && food.error === undefined,
+     `uploads: ${upDish.error ?? upSecond.error ?? 'ok'}; prep: ${prep.error ?? 'ok'}; food: ${food.error ?? 'ok'}`);
+
+  const peteBefore = await as(PETE, 'select name from storage.objects where bucket_id = $1 and name in ($2, $3)',
+    ['household_photos', dishPath, secondPath]);
+  ok("another household cannot see the photos before the switch",
+     peteBefore.error === undefined && peteBefore.rows.length === 0,
+     peteBefore.error ?? `Pete saw ${peteBefore.rows.length} (want 0)`);
+
+  // Herb switches into Pete's household (the join_household redefined by this migration).
+  const peteCode = (await db.query('select invite_code from households where id = $1', [peteHh])).rows[0].invite_code;
+  const herbJoin = await as(HERB, 'select join_household($1)', [peteCode]);
+  ok('solo member can switch households under the new join_household', herbJoin.error === undefined,
+     herbJoin.error ?? 'ok');
+
+  // The move is recorded; the moved rows keep the old folder in their photo_url.
+  const move = (await db.query('select new_household from household_photo_moves where old_household = $1', [herbHh])).rows;
+  const prepNow = (await db.query('select household_id, photo_url from meal_prep where title = $1', ['Herb Prep'])).rows;
+  const foodNow = (await db.query('select household_id, photo_url from foods where id = $1', [food.rows?.[0]?.id])).rows;
+  ok('switch records the photo-folder move; moved rows keep the old paths',
+     move.length === 1 && String(move[0].new_household) === String(peteHh)
+       && prepNow.length === 1 && String(prepNow[0].household_id) === String(peteHh) && prepNow[0].photo_url === dishPath
+       && foodNow.length === 1 && String(foodNow[0].household_id) === String(peteHh) && foodNow[0].photo_url === secondPath,
+     `move: ${JSON.stringify(move)}; prep: ${JSON.stringify(prepNow)}; food: ${JSON.stringify(foodNow)}`);
+
+  // Both partners of the new household can open the moved photos.
+  const peteSees = await as(PETE, "select name from storage.objects where bucket_id = 'household_photos' and name in ($1, $2)", [dishPath, secondPath]);
+  const herbSees = await as(HERB, "select name from storage.objects where bucket_id = 'household_photos' and name in ($1, $2)", [dishPath, secondPath]);
+  ok('both partners of the new household can open the moved photos',
+     peteSees.error === undefined && peteSees.rows.length === 2
+       && herbSees.error === undefined && herbSees.rows.length === 2,
+     `Pete saw ${peteSees.rows?.length ?? peteSees.error}; Herb saw ${herbSees.rows?.length ?? herbSees.error} (want 2 each)`);
+
+  // Forged photo_url: Zoe points her own food at Herb's old folder. That must grant nothing.
+  const zoeFood = await as(ZOE,
+    `insert into foods (household_id, source, source_id, name, kcal_100g, protein_100g, carbs_100g, fat_100g)
+     values ($1, 'custom', 'zoe-1', 'Zoe Food', 100, 5, 5, 5) returning id`, [zoeHh]);
+  const forge = await as(ZOE, 'update foods set photo_url = $1 where id = $2', [dishPath, zoeFood.rows?.[0]?.id]);
+  const zoeSees = await as(ZOE, 'select name from storage.objects where bucket_id = $1 and name = $2', ['household_photos', dishPath]);
+  const zoeDel = await as(ZOE, 'delete from storage.objects where name = $1', [dishPath]);
+  ok("writing another household's photo path into photo_url grants no access",
+     forge.error === undefined && zoeSees.error === undefined && zoeSees.rows.length === 0 && zoeDel.affected === 0,
+     `forge: ${forge.error ?? 'ok'}; Zoe saw ${zoeSees.rows?.length ?? zoeSees.error} (want 0); delete affected ${zoeDel.affected ?? zoeDel.error} (want 0)`);
+
+  const carolSees = await as(CAROL, "select name from storage.objects where bucket_id = 'household_photos' and name in ($1, $2)", [dishPath, secondPath]);
+  ok('another household cannot see the moved photos',
+     carolSees.error === undefined && carolSees.rows.length === 0,
+     carolSees.error ?? `Carol saw ${carolSees.rows.length} (want 0)`);
+
+  const sneaky = await as(PETE, "insert into storage.objects (bucket_id, name) values ('household_photos', $1)", [`${herbHh}/sneaky.jpg`]);
+  ok('cannot upload into the inherited folder', sneaky.error !== undefined, sneaky.error ?? 'saved');
+
+  // Both partners can delete the moved photos.
+  const herbDel = await as(HERB, 'delete from storage.objects where name = $1', [dishPath]);
+  const peteDel = await as(PETE, 'delete from storage.objects where name = $1', [secondPath]);
+  const left = (await db.query("select name from storage.objects where bucket_id = 'household_photos' and name in ($1, $2)", [dishPath, secondPath])).rows;
+  ok('both partners of the new household can delete the moved photos',
+     herbDel.error === undefined && herbDel.affected === 1
+       && peteDel.error === undefined && peteDel.affected === 1 && left.length === 0,
+     `Herb: ${herbDel.error ?? `affected ${herbDel.affected}`}; Pete: ${peteDel.error ?? `affected ${peteDel.affected}`}; left ${JSON.stringify(left)}`);
+}
+
+// ---- Photos after a second switch ----------------------------------------------
+{
+  const [IVY, JACK, KIM] = ['21', '22', '23'].map((n) => `00000000-0000-0000-0000-0000000000${n}`);
+  const hh = async (id) => (await db.query('select household_id from profiles where id = $1', [id])).rows[0].household_id;
+  const join = async (who, into) => as(who, 'select join_household($1)',
+    [(await db.query('select invite_code from households where id = $1', [await hh(into)])).rows[0].invite_code]);
+  for (const [id, name] of [[IVY, 'Ivy'], [JACK, 'Jack'], [KIM, 'Kim']]) {
+    await newUser(id, `${name}@example.com`, `{"display_name":"${name}"}`);
+    if (!(await hh(id))) await as(id, 'select create_household($1)', [name]);
+  }
+  const path = `${await hh(IVY)}/soup.jpg`;
+  const up = await as(IVY, "insert into storage.objects (bucket_id, name) values ('household_photos', $1)", [path]);
+  // Ivy joins Jack and leaves again; then Jack, alone with Ivy's old photos, joins Kim.
+  const first = await join(IVY, JACK);
+  await db.query('update profiles set household_id = null where id = $1', [IVY]);
+  const second = await join(JACK, KIM);
+  const see = async (id) => (await as(id, 'select 1 from storage.objects where name = $1', [path])).rows?.length;
+  const seen = [await see(JACK), await see(KIM), await see(IVY)];
+  ok('inherited photos survive a second switch', !up.error && !first.error && !second.error && seen.join() === '1,1,0',
+     `errors: ${up.error ?? ''} ${first.error ?? ''} ${second.error ?? ''}; Jack, Kim, Ivy see ${seen} (want 1,1,0)`);
+}
+
+// ---- add_grocery_extras (migration 20270102000001) -------------------
+{
+  const WEEK = '2026-11-30';
+  const add = (user, items) => as(user, 'select add_grocery_extras($1, $2::jsonb)', [WEEK, JSON.stringify(items)]);
+  const qtyOf = async (key) => (await as(ALICE, 'select qty from grocery_extras where key = $1', [key])).rows[0]?.qty;
+
+  const r1 = await add(ALICE, [{ key: 'rice|g|q', name: 'Rice', qty: 150, unit: 'g' }]);
+  const r2 = await add(BOB, [{ key: 'rice|g|q', name: 'Rice', qty: 150, unit: 'g' }]);
+  const r3 = await add(ALICE, [{ key: 'rice|g|q', name: 'Rice', qty: 0.111, unit: 'g' }]);
+  ok('add_grocery_extras stacks amounts and rounds to 2 decimals',
+     !r1.error && !r2.error && !r3.error && Number(await qtyOf('rice|g|q')) === 300.11,
+     `qty ${await qtyOf('rice|g|q')} (want 300.11); errors: ${r1.error ?? ''} ${r2.error ?? ''} ${r3.error ?? ''}`);
+
+  const rn = await add(ALICE, [{ key: 'milk||n', name: 'Milk', qty: null, unit: '' }]);
+  ok('add_grocery_extras keeps a null qty null', !rn.error && (await qtyOf('milk||n')) === null,
+     `error: ${rn.error ?? 'none'}; qty ${await qtyOf('milk||n')}`);
+
+  const rc = await add(CAROL, [{ key: 'rice|g|q', name: 'Rice', qty: 150, unit: 'g' }]);
+  ok('add_grocery_extras writes only the caller household',
+     !rc.error && Number(await qtyOf('rice|g|q')) === 300.11,
+     `error: ${rc.error ?? 'none'}; alice's rice qty ${await qtyOf('rice|g|q')}`);
+
+  const rd = await add(DAVE, [{ key: 'x|g|q', name: 'X', qty: 1, unit: 'g' }]);
+  ok('add_grocery_extras refuses a user without a household',
+     rd.error !== undefined && /join or create a household first/.test(rd.error),
+     `error: ${rd.error ?? 'none'}`);
+
+  const ra = await as(null, 'select add_grocery_extras($1, $2::jsonb)', [WEEK, '[]']);
+  ok('anon cannot call add_grocery_extras', ra.error !== undefined, `error: ${ra.error ?? 'none'}`);
 }
 
 // ---- summary ----------------------------------------------------------------

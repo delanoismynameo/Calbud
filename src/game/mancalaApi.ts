@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { saveGameRow } from './saveGameRow'
 import type { LastMove, MancalaBoard, MancalaStatus, Player } from './mancalaRules'
 import type { BoardSize } from './boardSize'
 import type { GameTimer } from './connect4'
@@ -42,9 +43,8 @@ export async function fetchMancalaGame(householdId: string): Promise<MancalaGame
   return data
 }
 
-export async function saveMancalaGame(game: MancalaGame): Promise<void> {
-  const { error } = await supabase
-    .from('mancala_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made on the row `before` (null when no row exists yet). A
+// save over a newer row from the other phone is refused, never overwrites.
+export async function saveMancalaGame(before: MancalaGame | null, next: MancalaGame): Promise<void> {
+  await saveGameRow('mancala_games', before, next)
 }

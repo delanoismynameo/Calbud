@@ -2,12 +2,26 @@ import { useState, FormEvent } from 'react'
 import { useAuth } from './AuthProvider'
 import { supabase } from '../lib/supabase'
 
+// Leave the "Set new password" screen and go back to the sign-in screen: sign
+// out of the (possibly expired) recovery session, then clear recovery so the
+// app shows the sign-in screen. The navigation happens even when signOut
+// fails, so an expired reset link can never trap the user here.
+export async function leaveRecovery(signOut: () => Promise<unknown>, done: () => void): Promise<void> {
+  try {
+    await signOut()
+  } catch {
+    // Signing out failed (expired link, offline): go back anyway.
+  }
+  done()
+}
+
 export default function ResetPassword() {
   const { clearRecovery } = useAuth()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [leaving, setLeaving] = useState(false)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -27,6 +41,11 @@ export default function ResetPassword() {
     setLoading(false)
     if (updateError) setError(updateError.message)
     else clearRecovery()
+  }
+
+  const exit = () => {
+    setLeaving(true)
+    void leaveRecovery(() => supabase.auth.signOut(), clearRecovery)
   }
 
   return (
@@ -73,6 +92,17 @@ export default function ResetPassword() {
             {loading ? 'Updating...' : 'Update password'}
           </button>
         </form>
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={exit}
+            disabled={loading || leaving}
+            className="text-xs text-link font-semibold hover:underline disabled:opacity-50"
+          >
+            {leaving ? 'Signing out...' : 'Back to sign in'}
+          </button>
+        </div>
       </div>
     </div>
   )

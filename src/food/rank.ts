@@ -2,15 +2,27 @@ import type { FoodResult } from './types'
 
 export const COOKING_WORDS = ['steamed', 'boiled', 'grilled', 'baked', 'roasted', 'fried', 'broiled', 'sauteed', 'poached', 'cooked', 'raw']
 
+const split = (text: string): string[] => text.toLowerCase().split(/[^a-z]/).filter(w => w.length > 0)
+
+// One spelling for a word and its plural. 'berries' could come from 'berry' and 'brownies' from
+// 'brownie', and the spelling doesn't tell which, so every -ie ending becomes -y: 'brownie' and
+// 'brownies' both give 'browny'. Never shown to anyone, only compared.
+function stem(w: string): string {
+  const one = w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w
+  return one.length > 3 && one.endsWith('ie') ? one.slice(0, -2) + 'y' : one
+}
+
 export function words(text: string): string[] {
-  return text.toLowerCase().split(/[^a-z]/)
-    .filter(w => w.length > 0)
-    .map(w => {
-      if (w.length > 3 && w.endsWith('s')) {
-        return w.slice(0, -1)
-      }
-      return w
-    })
+  return split(text).map(stem)
+}
+
+// True when every word of `query` starts a word of `text`. The letters as typed count too, so a
+// half-typed word ('berri', 'cooki') finds its food just like the finished one.
+export function startsWords(query: string, text: string): boolean {
+  const typed = split(query)
+  if (typed.length === 0) return false
+  const names = split(text)
+  return typed.every(q => names.some(n => n.startsWith(q) || stem(n).startsWith(stem(q))))
 }
 
 export function splitQuery(query: string): { core: string; methods: string[] } {

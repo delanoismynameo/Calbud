@@ -69,7 +69,9 @@ export interface MatchRules<P, L, Cols, C extends Choices> {
   id: GameId
   source: GameSource
   fetchRow: (householdId: string) => Promise<(MatchRow<L> & Cols) | null>
-  saveRow: (row: MatchRow<L> & Cols) => Promise<void>
+  // Saves `next`, made from `before` (null when no row exists yet): a save
+  // made from a row the database has moved past is refused, not written.
+  saveRow: (before: (MatchRow<L> & Cols) | null, next: MatchRow<L> & Cols) => Promise<void>
   choices: C
   // The position in a shared row or a local save, or null when it is broken.
   read: (saved: unknown) => P | null

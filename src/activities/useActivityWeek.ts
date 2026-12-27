@@ -8,7 +8,9 @@ export function useActivityWeek(start: string) {
   const householdId = profile?.household_id ?? null
 
   return useQuery({
-    queryKey: ['activities', start],
+    // The household id is part of the key: after switching households the old
+    // household's cached activities must not show under the new one.
+    queryKey: ['activities', householdId, start] as [string, string | null, string],
     enabled: !!householdId,
     queryFn: () => fetchActivityWeek(start),
   })

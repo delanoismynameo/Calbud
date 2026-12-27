@@ -12,6 +12,7 @@ import { notifyGameOverPush, notifyTurnPush, saveConnect4Game, type C4LastMove, 
 import { pushUndo, undoSteps, undoTo } from './undo'
 import { CONNECT4_SOURCE, useConnect4Game } from './useConnect4Game'
 import { isWaiting, useCatchUp } from './sharedGame'
+import { timeoutRow } from './timeoutRow'
 import { unlockAudio, playDropThud, isC4SoundEnabled } from './c4Sound'
 import { gameOutcome, tallyLine } from './gameOutcome'
 import { isRecord, loadLocalGame, saveLocalGame } from './localGame'
@@ -131,7 +132,7 @@ interface Props {
 export default function ConnectFour({ householdId, me, partner, onBack }: Props) {
   const { session } = useAuth()
   const { game, loading, error } = useConnect4Game(householdId)
-  const { busy, saveError, persist } = useGameSave(['connect4', householdId], saveConnect4Game)
+  const { busy, saveError, persist, persistQuiet } = useGameSave(['connect4', householdId], saveConnect4Game)
   const [showOptions, setShowOptions] = useState(false)
   // Partner game or the local computer game; remembered across reloads.
   const [mode, switchMode] = useGameMode(MODE_KEY)
@@ -486,7 +487,9 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
       timer: null,
       updated_at: new Date().toISOString(),
     }
-    await persist(next, 'Could not start the game. Try again.')
+    // `game` is the row this screen holds (null on the start screen): the
+    // save is refused if the other phone wrote a row in the meantime.
+    await persist(next, 'Could not start the game. Try again.', game)
   }
 
   const drop = async (col: number) => {
@@ -513,7 +516,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         last_move: { col, player: myPlayer },
         updated_at: new Date().toISOString(),
       }
-      await persist(next, 'Could not make that move. Try again.')
+      await persist(next, 'Could not make that move. Try again.', game)
       return
     }
     const winner = outcome.winner
@@ -538,7 +541,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         : null,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not make that move. Try again.')
+    const saved = await persist(next, 'Could not make that move. Try again.', game)
     // The move hands the turn over unless the game just ended: nudge their phone.
     if (saved && next.status === 'playing') void notifyTurnPush(householdId, session?.access_token)
   }
@@ -584,7 +587,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         : null,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not start a new game. Try again.')
+    const saved = await persist(next, 'Could not start a new game. Try again.', game)
     // Whoever starts the new game gets the nudge; the edge function decides.
     if (saved) void notifyTurnPush(householdId, session?.access_token)
   }
@@ -595,14 +598,14 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
     const timer: GameTimer | null = minutes === null
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
-    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.', game)
   }
 
   // The win length can only be chosen at the start of a match, like the
   // clock and the board size: a new rule mid-game would rewrite history.
   const setWinLength = async (length: WinLength) => {
     if (!game || busy || !boardEmpty) return
-    await persist({ ...game, win_length: length, updated_at: new Date().toISOString() }, 'Could not change the win length. Try again.')
+    await persist({ ...game, win_length: length, updated_at: new Date().toISOString() }, 'Could not change the win length. Try again.', game)
   }
 
   // Resigning hands the game over: the opponent gets the win and the tally.
@@ -634,27 +637,20 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
         updated_at: new Date().toISOString(),
       },
       'Could not record the resignation. Try again.',
+      game,
     )
   }
 
   // A clock that hits zero ends the game: the side to move loses on time.
-  // Only the partner game has a clock.
+  // Only the partner game has a clock. Both phones notice the timeout and
+  // both may record it: saveGameRow's updated_at check counts the win once
+  // (the second phone's save is refused), and persistQuiet keeps that second
+  // phone's screen quiet while it loads the counted row.
   useEffect(() => {
     if (mode !== 'partner' || !game || busy || game.status !== 'playing' || !game.timer) return
     const left = timerRemaining(game.timer, game.turn, game.status, nowMs)[game.turn]
     if (left > 0) return
-    const times: [number, number] = [game.timer.times[0], game.timer.times[1]]
-    times[game.turn] = 0
-    void persist(
-      {
-        ...game,
-        status: 'timeout',
-        winner: other(game.turn),
-        timer: { ...game.timer, times, last: new Date().toISOString() },
-        updated_at: new Date().toISOString(),
-      },
-      'Could not record the timeout. Try again.',
-    )
+    void persistQuiet(timeoutRow(game, new Date().toISOString()), 'Could not record the timeout. Try again.', game)
   }, [mode, game, busy, nowMs])
 
   // A game that just ended — by line, draw, clock or resignation — nudges
@@ -676,7 +672,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
   const pickColor = async (player: Player, color: string) => {
     if (!game || busy) return
     const colors: DiscColors = { ...game.colors, [player]: color }
-    await persist({ ...game, colors, updated_at: new Date().toISOString() }, 'Could not change the color. Try again.')
+    await persist({ ...game, colors, updated_at: new Date().toISOString() }, 'Could not change the color. Try again.', game)
   }
 
   const backButton = (
@@ -1002,7 +998,7 @@ export default function ConnectFour({ householdId, me, partner, onBack }: Props)
                     // Like the clock, the size can only change before the
                     // first disc: the new empty board is saved for both phones.
                     if (boardEmpty) {
-                      void persist({ ...game, cells: emptyBoard(size), updated_at: new Date().toISOString() }, 'Could not change the board size. Try again.')
+                      void persist({ ...game, cells: emptyBoard(size), updated_at: new Date().toISOString() }, 'Could not change the board size. Try again.', game)
                     }
                   }}
                   disabled={busy || !boardEmpty}

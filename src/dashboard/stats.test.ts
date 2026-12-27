@@ -118,4 +118,12 @@ describe('streak', () => {
   it('empty people list gives 0', () => {
     expect(streak([], '2026-10-29', 60)).toBe(0)
   })
+
+  // useHouseholdKcal loads addDays(today, -60) … today for exactly this case:
+  // counting back from yesterday, a full 60-day streak needs the day -60 in the data.
+  it('counts a full 60 days back from yesterday when today is not logged yet', () => {
+    const byDay: ByDay = {}
+    for (let i = 1; i <= 60; i++) byDay[addDays('2026-10-29', -i)] = 2000
+    expect(streak([{ byDay }], '2026-10-29', 60)).toBe(60)
+  })
 })

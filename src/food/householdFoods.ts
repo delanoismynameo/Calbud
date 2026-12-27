@@ -1,12 +1,9 @@
 import type { FoodResult } from './types'
-import { words, matchScore } from './rank'
+import { startsWords, matchScore } from './rank'
 import { foodKey } from './favorites'
 
 export function matchesQuery(food: FoodResult, query: string): boolean {
-  const nameWords = words(food.name + ' ' + (food.brand ?? ''))
-  const queryWords = words(query)
-  if (queryWords.length === 0) return false
-  return queryWords.every((qw) => nameWords.some((nw) => nw.startsWith(qw)))
+  return startsWords(query, food.name + ' ' + (food.brand ?? ''))
 }
 
 export function householdMatches(foods: FoodResult[], query: string, limit = 8): FoodResult[] {

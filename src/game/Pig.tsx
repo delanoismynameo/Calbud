@@ -294,7 +294,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       last_action: action,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(nextRow, 'Could not make that move. Try again.')
+    const saved = await persist(nextRow, 'Could not make that move. Try again.', game)
     if (saved && winner === null && next.turn !== myPlayer) {
       void notifyTurnPush(householdId, session?.access_token, 'pig')
     }
@@ -482,6 +482,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
         updated_at: new Date().toISOString(),
       },
       'Could not record the resignation. Try again.',
+      game,
     )
   }
 
@@ -523,7 +524,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       last_action: null,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not start a new game. Try again.')
+    const saved = await persist(next, 'Could not start a new game. Try again.', game)
     // Whoever starts the new game gets the nudge; the edge function decides.
     if (saved) void notifyTurnPush(householdId, session?.access_token, 'pig')
   }
@@ -544,7 +545,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       ...rowOptions(options, null),
       updated_at: new Date().toISOString(),
     }
-    await persist(next, 'Could not start the game. Try again.')
+    await persist(next, 'Could not start the game. Try again.', game)
   }
 
   // The mode and target pickers. Before the first roll a pick applies at
@@ -561,7 +562,7 @@ export default function Pig({ householdId, me, partner, onBack }: Props) {
       setLocal(restarted)
       saveLocalGame(localKey(householdId), restarted)
     } else if (game) {
-      void persist({ ...game, ...rowOptions(next, game), updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+      void persist({ ...game, ...rowOptions(next, game), updated_at: new Date().toISOString() }, 'Could not change that. Try again.', game)
     }
   }
   const optionPickers = (

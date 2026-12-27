@@ -66,13 +66,21 @@ export function normalizeUsdaFood(raw: unknown): FoodResult | null {
 
   if (!raw.description || typeof raw.description !== 'string') return null
 
-  // Energy: try 1008, then 2047, then 2048
+  // Energy: try 1008, then 2047, then 2048. Some records hold kJ under the kcal number 1008
+  // (fdcId 1995469 says 1580): no food has more than about 900 kcal per 100 g, so an energy
+  // above 950 from 1008 is kJ and is converted to kcal. The numbers 2047 and 2048 ARE kcal at
+  // USDA and are kept as they are.
   let energy: number | undefined
+  let energyId: number | undefined
   for (const id of [1008, 2047, 2048]) {
     if (nutrients.has(id)) {
       energy = nutrients.get(id)!
+      energyId = id
       break
     }
+  }
+  if (energy !== undefined && energyId === 1008 && energy > 950) {
+    energy = Math.round(energy / 4.184)
   }
   const protein = nutrients.get(1003)
   const fat = nutrients.get(1004)

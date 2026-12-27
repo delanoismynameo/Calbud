@@ -1,9 +1,10 @@
 import { useQuery, useMutation } from '@tanstack/react-query'
 import type { GroceryItem } from './grocery'
-import { fetchGroceryExtras, upsertGroceryExtras, deleteGroceryExtra, fetchGroceryTicks, addGroceryTicks, removeGroceryTick, clearGroceryTicks } from './groceryApi'
+import { groceryKey, groceryList } from './grocery'
+import { fetchGroceryExtras, deleteGroceryExtra, fetchGroceryTicks, addGroceryTicks, removeGroceryTick, clearGroceryTicks } from './groceryApi'
+import { supabase } from '../lib/supabase'
 import { queryClient } from '../lib/queryClient'
 import { useProfile } from '../household/useProfile'
-import { mergeExtras } from './extras'
 
 export function useGroceryExtras(weekStart: string) {
   const { profile } = useProfile()
@@ -27,6 +28,23 @@ export function useGroceryTicks(weekStart: string) {
   })
 }
 
+// Sends only the added items to add_grocery_extras(): the database adds each
+// one to the caller's own household in a single step, so two people adding at
+// the same moment cannot overwrite each other and a just-deleted item cannot
+// come back through a stale merge. The keys are the table's merge keys.
+export async function addGroceryExtrasRpc(weekStart: string, added: GroceryItem[]): Promise<void> {
+  if (added.length === 0) return
+  // groceryList makes 'cup' and 'cups' the same unit, so they land on one line.
+  const items = groceryList([added]).map(i => ({
+    key: groceryKey(i),
+    name: i.name,
+    qty: i.qty,
+    unit: i.unit,
+  }))
+  const { error } = await supabase.rpc('add_grocery_extras', { p_week_start: weekStart, p_items: items })
+  if (error) throw new Error(error.message)
+}
+
 export function useAddGroceryExtras(weekStart: string) {
   const { profile } = useProfile()
   const householdId = profile?.household_id ?? null
@@ -34,10 +52,7 @@ export function useAddGroceryExtras(weekStart: string) {
   return useMutation({
     mutationFn: async (added: GroceryItem[]) => {
       if (!householdId) throw new Error('Join or create a household first.')
-      // Read fresh: the cache is empty when this runs from the Recipes tab.
-      const current = await fetchGroceryExtras(householdId, weekStart)
-      const merged = mergeExtras(current, added)
-      await upsertGroceryExtras(householdId, weekStart, merged)
+      await addGroceryExtrasRpc(weekStart, added)
     },
     onSuccess: async () => {
       if (!householdId) return

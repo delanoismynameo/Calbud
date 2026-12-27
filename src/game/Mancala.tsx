@@ -11,6 +11,7 @@ import { notifyGameOverPush, notifyTurnPush } from './connect4Api'
 import { pushUndo, undoSteps, undoTo } from './undo'
 import { MANCALA_SOURCE, useMancalaGame } from './useMancalaGame'
 import { isWaiting, useCatchUp } from './sharedGame'
+import { timeoutRow } from './timeoutRow'
 import { unlockAudio, playSeedTick, isC4SoundEnabled } from './c4Sound'
 import { formatClock, timerRemaining, type GameTimer } from './connect4'
 import { gameOutcome, tallyLine } from './gameOutcome'
@@ -187,7 +188,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
   // new one only appears once the last seed has landed.
   const [heldGame, setHeldGame] = useState<MancalaGame | null>(null)
   const game = heldGame ?? sharedGame
-  const { busy: saving, setBusy, saveError, persist } = useGameSave(['mancala', householdId], saveMancalaGame)
+  const { busy: saving, setBusy, saveError, persist, persistQuiet } = useGameSave(['mancala', householdId], saveMancalaGame)
   // True while the seeds of your own move fly. The move is saved meanwhile.
   const [sowing, setSowing] = useState(false)
   const busy = saving || sowing
@@ -579,7 +580,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
     const timer: GameTimer | null = minutes === null
       ? null
       : { seconds: minutes * 60, times: [minutes * 60, minutes * 60], last: new Date().toISOString() }
-    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.')
+    await persist({ ...game, timer, updated_at: new Date().toISOString() }, 'Could not change the clock. Try again.', game)
   }
 
   // Resigning hands the game over: the opponent gets the win and the tally.
@@ -611,27 +612,20 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
         updated_at: new Date().toISOString(),
       },
       'Could not record the resignation. Try again.',
+      game,
     )
   }
 
   // A clock that hits zero ends the game: the side to move loses on time.
-  // Only the partner game has a clock.
+  // Only the partner game has a clock. Both phones notice the timeout and
+  // both may record it: saveGameRow's updated_at check counts the win once
+  // (the second phone's save is refused), and persistQuiet keeps that second
+  // phone's screen quiet while it loads the counted row.
   useEffect(() => {
     if (mode !== 'partner' || !game || busy || game.status !== 'playing' || !game.timer) return
     const left = timerRemaining(game.timer, game.turn, 'playing', nowMs)[game.turn]
     if (left > 0) return
-    const times: [number, number] = [game.timer.times[0], game.timer.times[1]]
-    times[game.turn] = 0
-    void persist(
-      {
-        ...game,
-        status: 'timeout',
-        winner: other(game.turn),
-        timer: { ...game.timer, times, last: new Date().toISOString() },
-        updated_at: new Date().toISOString(),
-      },
-      'Could not record the timeout. Try again.',
-    )
+    void persistQuiet(timeoutRow(game, new Date().toISOString()), 'Could not record the timeout. Try again.', game)
   }, [mode, game, busy, nowMs])
 
   // The computer's turn: think for a moment, sow with the same marble-by-
@@ -687,7 +681,10 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       timer: null,
       updated_at: new Date().toISOString(),
     }
-    await persist(next, 'Could not start the game. Try again.')
+    // `game` is the row this screen holds (null on the start screen, or the
+    // mismatched-size row this board replaces): the save is refused if the
+    // other phone wrote a row in the meantime.
+    await persist(next, 'Could not start the game. Try again.', game)
   }
 
   const move = async (pit: number) => {
@@ -733,7 +730,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       updated_at: new Date().toISOString(),
     }
     const save = async () => {
-      const saved = await persist(next, 'Could not make that move. Try again.')
+      const saved = await persist(next, 'Could not make that move. Try again.', game)
       // The move hands the turn over unless the game just ended: nudge their phone.
       if (saved && next.status === 'playing') void notifyTurnPush(householdId, session?.access_token, 'mancala')
       return saved
@@ -793,7 +790,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
       last_move: null,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not start a new game. Try again.')
+    const saved = await persist(next, 'Could not start a new game. Try again.', game)
     // Whoever starts the new game gets the nudge; the edge function decides.
     if (saved) void notifyTurnPush(householdId, session?.access_token, 'mancala')
   }
@@ -1130,7 +1127,7 @@ export default function Mancala({ householdId, me, partner, onBack }: Props) {
                       // classic play still works before the migration.
                       if (isZigzagSize(size)) next.board_size = size
                       else if (game.board_size != null) next.board_size = null
-                      void persist(next, 'Could not change the board size. Try again.')
+                      void persist(next, 'Could not change the board size. Try again.', game)
                     }
                   }}
                   disabled={busy || !boardPristine}

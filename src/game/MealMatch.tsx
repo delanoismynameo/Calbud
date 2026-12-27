@@ -61,7 +61,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
   // A row from before the migration is treated as no playable game, not as a
   // malformed board that could crash the screen.
   const shared = game && isMealMatchState(game) ? game : null
-  const { busy, saveError, persist } = useGameSave(['meal-match', householdId], saveMealMatchGame)
+  const { busy, saveError, persist, persistQuiet } = useGameSave(['meal-match', householdId], saveMealMatchGame)
   const [mode, switchMode] = useGameMode(MODE_KEY)
   useCatchUp(MEAL_MATCH_SOURCE, householdId, mode === 'partner' && isWaiting(game, me.id))
   const [difficulty, switchDifficulty] = useDifficulty()
@@ -131,7 +131,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
       wins_two: 0,
       updated_at: new Date().toISOString(),
     }
-    await persist(next, 'Could not start the game. Try again.')
+    await persist(next, 'Could not start the game. Try again.', game)
   }
 
   const flip = async (card: number) => {
@@ -153,7 +153,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
       wins_two: shared.wins_two + (decided && outcome.winner === 1 ? 1 : 0),
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not make that move. Try again.')
+    const saved = await persist(next, 'Could not make that move. Try again.', shared)
     // A match keeps the turn; only a mismatch hands the opponent a move.
     if (saved && next.status === 'playing' && next.turn !== shared.turn) {
       void notifyTurnPush(householdId, session?.access_token, 'meal-match')
@@ -181,9 +181,14 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
       } else {
         if (!latest.shared?.awaiting) return
         const resolved = resolveMealMatchTurn(latest.shared)
-        void persist(
+        // Both phones may resolve the same mismatch. `before` is the row this
+        // resolution was made from, so the slower phone cannot wipe the
+        // partner's next flip; a save the database refuses (the partner got
+        // there first) stays quiet and loads the current row.
+        void persistQuiet(
           { ...latest.shared, ...resolved, updated_at: new Date().toISOString() },
           'Could not hide the cards. Try again.',
+          latest.shared,
         )
       }
     }, MEAL_MATCH_REVEAL_MS)
@@ -239,7 +244,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
       wins_two: shared.wins_two,
       updated_at: new Date().toISOString(),
     }
-    const saved = await persist(next, 'Could not start a new game. Try again.')
+    const saved = await persist(next, 'Could not start a new game. Try again.', shared)
     if (saved && next.turn !== myPlayer) void notifyTurnPush(householdId, session?.access_token, 'meal-match')
   }
 
@@ -268,6 +273,7 @@ export default function MealMatch({ householdId, me, partner, onBack }: Props) {
         updated_at: new Date().toISOString(),
       },
       'Could not record the resignation. Try again.',
+      shared,
     )
   }
 

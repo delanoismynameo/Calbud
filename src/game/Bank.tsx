@@ -210,6 +210,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
           updated_at: new Date().toISOString(),
         },
         'Could not make that move. Try again.',
+        game,
       )
       if (saved && !result.finished && result.state.turn !== myPlayer) {
         void notifyTurnPush(householdId, session?.access_token, 'bank')
@@ -295,6 +296,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
         updated_at: new Date().toISOString(),
       },
       'Could not record the resignation. Try again.',
+      game,
     )
   }
 
@@ -314,6 +316,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
     const saved = await persist(
       { ...game, ...emptyBankState(starter), started_by: starter, status: 'playing', winner: null, last_action: null, updated_at: new Date().toISOString() },
       'Could not start a new game. Try again.',
+      game,
     )
     if (saved) void notifyTurnPush(householdId, session?.access_token, 'bank')
   }
@@ -334,6 +337,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
         updated_at: new Date().toISOString(),
       },
       'Could not start the game. Try again.',
+      game,
     )
   }
 
@@ -353,7 +357,7 @@ export default function Bank({ householdId, me, partner, onBack }: Props) {
         if (mode === 'computer') {
           if (local) storeLocal({ ...local, rounds })
         } else if (game) {
-          void persist({ ...game, rounds, updated_at: new Date().toISOString() }, 'Could not change that. Try again.')
+          void persist({ ...game, rounds, updated_at: new Date().toISOString() }, 'Could not change that. Try again.', game)
         }
       }}
       disabled={busy || rolling || (mode === 'partner' && !!view && !untouched)}

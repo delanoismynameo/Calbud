@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { PigLastAction, PigMode, PigStatus, Player } from './pigRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Pig row per household, exactly like mancala_games: both players
 // read and update the same row.
@@ -36,9 +37,8 @@ export async function fetchPigGame(householdId: string): Promise<PigGame | null>
   return data
 }
 
-export async function savePigGame(game: PigGame): Promise<void> {
-  const { error } = await supabase
-    .from('pig_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function savePigGame(before: PigGame | null, next: PigGame): Promise<void> {
+  await saveGameRow('pig_games', before, next)
 }

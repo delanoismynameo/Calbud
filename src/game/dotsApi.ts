@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { DotsLastMove, DotsRules, DotsStatus, DotsValue, Player } from './dotsRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Dots and Boxes row per household, exactly like reversi_games:
 // both players read and update the same row. The lines and boxes are the
@@ -36,9 +37,8 @@ export async function fetchDotsGame(householdId: string): Promise<DotsGame | nul
   return data
 }
 
-export async function saveDotsGame(game: DotsGame): Promise<void> {
-  const { error } = await supabase
-    .from('dots_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveDotsGame(before: DotsGame | null, next: DotsGame): Promise<void> {
+  await saveGameRow('dots_games', before, next)
 }

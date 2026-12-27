@@ -4,11 +4,13 @@ import { addDays } from '../prep/week'
 import { kcalByUserDay } from './stats'
 import { fetchHouseholdKcal } from './kcalApi'
 
-// The last 60 days (addDays(today, -59) to today) of household kcal, grouped with kcalByUserDay.
+// The 61 days (addDays(today, -60) to today) of household kcal, grouped with kcalByUserDay.
+// One day more than the streak window: when nobody has logged today yet the streak counts
+// back from yesterday, so a full 60-day streak must still fit inside the loaded days.
 export function useHouseholdKcal(today: string) {
   const { session } = useAuth()
 
-  const from = addDays(today, -59)
+  const from = addDays(today, -60)
   const to = today
 
   return useQuery({

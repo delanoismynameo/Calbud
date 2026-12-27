@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { GomokuLastMove, GomokuStatus, Player, GomokuBoard, GomokuWinLength } from './gomokuRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Gomoku row per household, exactly like reversi_games: both
 // players read and update the same row. The board is the cell array from
@@ -36,9 +37,8 @@ export async function fetchGomokuGame(householdId: string): Promise<GomokuGame |
   return data
 }
 
-export async function saveGomokuGame(game: GomokuGame): Promise<void> {
-  const { error } = await supabase
-    .from('gomoku_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveGomokuGame(before: GomokuGame | null, next: GomokuGame): Promise<void> {
+  await saveGameRow('gomoku_games', before, next)
 }

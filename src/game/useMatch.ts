@@ -55,8 +55,10 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
   // Saves a move, a new game or a resignation, then nudges the other phone.
   // Only the phone that made the change does this, so it is sent once. The
   // edge function takes the message from the row, not from this call.
-  const land = async (next: MatchRow<L> & Cols, failMessage: string) => {
-    if (!(await persist(next, failMessage))) return
+  // `before` is the row `next` was made from, so a save over a row the
+  // database has moved past is refused instead of clobbering the partner.
+  const land = async (next: MatchRow<L> & Cols, failMessage: string, before: MatchRow<L> & Cols | null) => {
+    if (!(await persist(next, failMessage, before))) return
     if (next.status === 'finished') void notifyGameOverPush(householdId, session?.access_token, rules.id)
     else if (next.turn !== myPlayer) void notifyTurnPush(householdId, session?.access_token, rules.id)
   }
@@ -76,7 +78,7 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
         const next = row && playRow(rules, row, spot)
         if (!next) return
         if (isC4SoundEnabled()) playDropThud()
-        await land(next, 'Could not make that move. Try again.')
+        await land(next, 'Could not make that move. Try again.', row)
       }
     } finally {
       actingRef.current = false
@@ -101,7 +103,7 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
 
   const start = async () => {
     if (vsComputer) storeLocal(newLocal(rules, picked, null))
-    else await land(newRow(rules, householdId, me.id, picked), 'Could not start the game. Try again.')
+    else await land(newRow(rules, householdId, me.id, picked), 'Could not start the game. Try again.', row)
   }
 
   const newGame = async () => {
@@ -111,7 +113,7 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
       return
     }
     const next = row && rematchRow(rules, row)
-    if (next) await land(next, 'Could not start a new game. Try again.')
+    if (next) await land(next, 'Could not start a new game. Try again.', row)
   }
 
   const resign = async () => {
@@ -120,7 +122,7 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
     if (vsComputer) {
       if (local) storeLocal(resignLocal(local))
     } else if (row && !busy) {
-      await land(resignRow(row, myPlayer), 'Could not record the resignation. Try again.')
+      await land(resignRow(row, myPlayer), 'Could not record the resignation. Try again.', row)
     }
   }
 
@@ -138,7 +140,7 @@ export function useMatch<P, L, Cols, C extends Choices>(rules: MatchRules<P, L, 
         if (local) storeLocal(reoptionLocal(rules, local, next))
       } else if (row) {
         // Not a move, so nobody is nudged.
-        void persist(reoptionRow(rules, row, next), 'Could not change that. Try again.')
+        void persist(reoptionRow(rules, row, next), 'Could not change that. Try again.', row)
       }
     },
   }

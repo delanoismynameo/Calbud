@@ -1,6 +1,5 @@
 import { supabase } from '../lib/supabase'
 import type { GroceryItem } from './grocery'
-import { groceryKey as makeKey } from './grocery'
 
 export async function fetchGroceryExtras(householdId: string, weekStart: string): Promise<GroceryItem[]> {
   const { data, error } = await supabase
@@ -16,20 +15,6 @@ export async function fetchGroceryExtras(householdId: string, weekStart: string)
     qty: typeof row.qty === 'string' ? Number(row.qty) : row.qty,
     unit: row.unit,
   }))
-}
-
-export async function upsertGroceryExtras(householdId: string, weekStart: string, items: GroceryItem[]): Promise<void> {
-  if (items.length === 0) return
-  const rows = items.map(i => ({
-    household_id: householdId,
-    week_start: weekStart,
-    key: makeKey(i),
-    name: i.name,
-    qty: i.qty,
-    unit: i.unit,
-  }))
-  const { error } = await supabase.from('grocery_extras').upsert(rows, { onConflict: 'household_id,week_start,key' })
-  if (error) throw new Error(error.message)
 }
 
 export async function deleteGroceryExtra(householdId: string, weekStart: string, key: string): Promise<void> {

@@ -32,6 +32,10 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
   loggedOn?: string
 }) {
   const [edited, setEdited] = useState<FoodResult | null>(null)
+  // The food as it was before the corrections for this log. logFood saves it as the household's
+  // food, so editing a label or serving for one log never changes the saved food. Null when the
+  // change was a deliberate save ('Save for this barcode' or 'Use the original') or no edit yet.
+  const [preEdit, setPreEdit] = useState<FoodResult | null>(null)
   const shown = edited ?? food
   const warning = servingWarning(shown)
 
@@ -59,7 +63,10 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
 
   const saveBarcodeMutation = useMutation({
     mutationFn: () => saveBarcodeFood(shown, profile!.household_id!),
-    onSuccess: (saved) => setEdited(saved),
+    onSuccess: (saved) => {
+      setEdited(saved)
+      setPreEdit(null) // a deliberate save, not a correction for this log
+    },
   })
   const isBarcodeSaved = saveBarcodeMutation.data != null && edited === saveBarcodeMutation.data
   const canSaveBarcode = edited != null && shown.barcode != null && /^[0-9]{6,14}$/.test(shown.barcode)
@@ -71,6 +78,7 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
       if (original) {
         setEdited(original)
       }
+      setPreEdit(null) // the saved version was deleted on purpose; logging must not restore it
       queryClient.invalidateQueries({ queryKey: ['favorite-foods'] })
       queryClient.invalidateQueries({ queryKey: ['recent-foods'] })
     },
@@ -88,6 +96,7 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
       loggedOn: loggedOn ?? localDateString(), // read at the moment Log is pressed
       userId: session!.user.id,
       householdId: profile!.household_id!,
+      ...(preEdit != null ? { original: preEdit } : {}),
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['meal-logs'] })
@@ -103,19 +112,26 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
     setUnit(next)
   }
 
+  // A correction for this log only (label, serving size or unit): remember the food as it was
+  // before the corrections so logFood can keep the saved food unchanged.
+  const applyCorrection = (next: FoodResult) => {
+    setEdited(next)
+    setPreEdit(prev => prev ?? shown)
+  }
+
   // Switch how this food is measured ('g' | 'ml'), for example when Open Food Facts has no size
   // for a drink and it defaults to grams. Tapping sets the other unit and counts as an edit, so the
   // screen changes to that word and 'Save for this barcode' can store the chosen unit.
   const toggleMeasuredIn = (next: 'g' | 'ml') => {
     if (shown.unit === next) return
-    setEdited({ ...shown, unit: next })
+    applyCorrection({ ...shown, unit: next })
   }
 
   const saveServing = (e: FormEvent) => {
     e.preventDefault()
     const g = Number(servingGrams.replace(',', '.'))
     if (Number.isFinite(g) && g > 0 && g <= 5000) {
-      setEdited(applyServingEdit(shown, servingText, g))
+      applyCorrection(applyServingEdit(shown, servingText, g))
       setUnit('serving')
       setAmount('1')
       setEditingServing(false)
@@ -230,7 +246,7 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
       {mutation.isError && <p className="text-danger text-sm text-center">{mutation.error.message}</p>}
 
       {edited && (
-        <p className="text-sm text-muted">Edited for this log. <button type="button" onClick={() => { setEdited(null); if (food.servingG == null) { setUnit('g'); setAmount('100') } }} className="text-link font-semibold">Undo</button></p>
+        <p className="text-sm text-muted">Edited for this log. <button type="button" onClick={() => { setEdited(null); setPreEdit(null); if (food.servingG == null) { setUnit('g'); setAmount('100') } }} className="text-link font-semibold">Undo</button></p>
       )}
 
       {canSaveBarcode && (isBarcodeSaved ? (<p className="text-sm text-muted">Saved. Scanning this barcode will use your version.</p>) : (<button type="button" onClick={() => saveBarcodeMutation.mutate()} disabled={saveBarcodeMutation.isPending} className="text-link text-sm font-semibold">{saveBarcodeMutation.isPending ? 'Saving…' : 'Save for this barcode'}</button>))}
@@ -255,10 +271,10 @@ export default function ServingPicker({ food, onLogged, onCancel, meal, loggedOn
           kcal={nutrition.kcal}
           rows={labelRows({ fat_g: nutrition.fat_g, carbs_g: nutrition.carbs_g, protein_g: nutrition.protein_g, extras: scaleExtras(shown.extras100g ?? {}, grams) })}
           values={{ kcal: nutrition.kcal, fat: nutrition.fat_g, carbs: nutrition.carbs_g, protein: nutrition.protein_g, ...scaleExtras(shown.extras100g ?? {}, grams) }}
-          onEdit={(key, value) => setEdited(applyLabelEdit(shown, key, value, grams))}
+          onEdit={(key, value) => applyCorrection(applyLabelEdit(shown, key, value, grams))}
           servingG={shown.servingG}
           servingLabel={shown.servingLabel}
-          onEditServing={(label, grams) => { setEdited(applyServingEdit(shown, label, grams)); setUnit('serving'); setAmount('1') }}
+          onEditServing={(label, grams) => { applyCorrection(applyServingEdit(shown, label, grams)); setUnit('serving'); setAmount('1') }}
         />
       )}
     </div>

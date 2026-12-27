@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { MealMatchPlayer, MealMatchState } from './mealMatchRules'
+import { saveGameRow } from './saveGameRow'
 
 // One shared Meal Match row per household. Both players read and update the
 // same row; realtime keeps the two phones in step.
@@ -22,9 +23,8 @@ export async function fetchMealMatchGame(householdId: string): Promise<MealMatch
   return data
 }
 
-export async function saveMealMatchGame(game: MealMatchGame): Promise<void> {
-  const { error } = await supabase
-    .from('meal_match_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made from `before` (null for the first row of the household),
+// and refuses to clobber a newer row from the other phone (saveGameRow).
+export async function saveMealMatchGame(before: MealMatchGame | null, next: MealMatchGame): Promise<void> {
+  await saveGameRow('meal_match_games', before, next)
 }

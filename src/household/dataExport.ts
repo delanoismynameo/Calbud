@@ -1,10 +1,16 @@
 import type { MealLog } from '../today/types'
 
 const QUOTE = /[,\"\r\n]/
+// Spreadsheets run a cell whose text starts with = + - @ tab or carriage return as a formula.
+const FORMULA_START = /^[=+\-@\t\r]/
 
 export function csvCell(value: string | number | null): string {
   if (value === null) return ''
-  const str = typeof value === 'number' ? String(value) : value
+  // Only TEXT gets the ' prefix; numbers stay as they are, also negative ones.
+  let str = typeof value === 'number' ? String(value) : value
+  if (typeof value !== 'number' && FORMULA_START.test(str)) {
+    str = "'" + str
+  }
   if (QUOTE.test(str)) {
     return '"' + str.replace(/"/g, '""') + '"'
   }

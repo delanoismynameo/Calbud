@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { supabaseKey, supabaseUrl } from '../lib/env'
+import { saveGameRow } from './saveGameRow'
 import type { Board, DiscColors, GameStatus, GameTimer, Player } from './connect4'
 
 // One shared game row per household: both players read and update the same row.
@@ -43,11 +44,10 @@ export async function fetchConnect4Game(householdId: string): Promise<Connect4Ga
   return data
 }
 
-export async function saveConnect4Game(game: Connect4Game): Promise<void> {
-  const { error } = await supabase
-    .from('connect4_games')
-    .upsert(game, { onConflict: 'household_id' })
-  if (error) throw new Error(error.message)
+// Saves `next`, made on the row `before` (null when no row exists yet). A
+// save over a newer row from the other phone is refused, never overwrites.
+export async function saveConnect4Game(before: Connect4Game | null, next: Connect4Game): Promise<void> {
+  await saveGameRow('connect4_games', before, next)
 }
 
 // The mini games by the id the edge function, the links and the saves use.
