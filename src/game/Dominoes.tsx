@@ -550,7 +550,7 @@ export default function Dominoes({ householdId, me, partner, onBack }: Props) {
             ))}
           </div>
 
-          <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
+          <div className="isolate max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
             {renderTable(view)}
             {/* Tiles left in each hand (fewer is better) and in the pile. */}
             <ScoreStrip

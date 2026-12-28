@@ -162,8 +162,9 @@ export default function Dots(props: MatchProps) {
         ? difficulty === 'chill' ? 'Avoids squares while it can.' : 'Avoids squares and tries to leave you no way out.'
         : difficulty === 'chill' ? 'Grabs any free square it spots.' : 'Takes free squares and never opens new ones for you.'}
       pickers={pickers}>
+      {/* isolate: the lines' z-10 stays inside the board, below the bottom menu. */}
       {view && (
-        <div className="max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
+        <div className="isolate max-w-sm mx-auto mancala-board rounded-3xl p-2 space-y-2">
           <div className="p-1">
             <div
               className="dots-board grid w-full aspect-square"
