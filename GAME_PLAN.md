@@ -252,7 +252,7 @@ calbud/
 - Use **HashRouter** so refreshes and deep links work.
 - PWA manifest: `start_url` and `scope` must match the base path; include 192, 512 and maskable icons.
 - GitHub Actions workflow builds on push to `main` and publishes with `actions/deploy-pages`.
-- Secrets/vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (newer projects call it the "publishable" key, older ones the "anon" key), `VITE_USDA_API_KEY`, set as repo variables and injected at build. These end up in the public bundle by design; **RLS is what protects the data**. Never ship the secret / `service_role` key.
+- Secrets/vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (newer projects call it the "publishable" key, older ones the "anon" key), set as repo variables and injected at build. These end up in the public bundle by design; **RLS is what protects the data**. Never ship the secret / `service_role` key. API keys the browser doesn't need (USDA's, for example) belong in Edge Function secrets, not build variables.
 - **GitHub Pages on a free account requires a public repo.** That's fine since nothing secret is in the code, but don't commit `.env` files, real data dumps or personal notes. (Private-repo Pages needs a paid plan; Cloudflare Pages or Netlify are free alternatives that host from private repos.)
 - Supabase Auth settings: add the Pages URL to Site URL and Redirect URLs.
 

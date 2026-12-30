@@ -104,6 +104,7 @@ export default function FoodFinder({ onPick, onCreate }: { onPick: (food: FoodRe
           food = offFood ?? usdaFood
         }
         if (!food && off.status === 'rejected') throw off.reason
+        if (!food && usda.status === 'rejected') throw usda.reason
       }
       if (food) { onPick(food); setScanning(false) }
       else { setScanError(`No match for ${code} in Open Food Facts or USDA. You can create it as a custom food.`) }

@@ -176,7 +176,8 @@ export async function searchUsda(
 ): Promise<FoodResult[]> {
   const q = query.trim()
   // The USDA key stays in the usda-search Edge Function, which needs the signed-in user's token.
-  if (q === '' || !token) return []
+  if (q === '') return []
+  if (!token) throw new Error('Couldn\'t check your sign-in. Try again.')
 
   const res = await fetchFn(`${baseUrl}/functions/v1/usda-search`, {
     method: 'POST',
@@ -202,7 +203,8 @@ export async function lookupUsdaBarcode(
   { token, baseUrl = supabaseUrl, fetchFn = fetch, signal }: { token?: string; baseUrl?: string; fetchFn?: typeof fetch; signal?: AbortSignal },
 ): Promise<FoodResult | null> {
   const c = code.trim()
-  if (c === '' || !token) return null
+  if (c === '') return null
+  if (!token) throw new Error('Couldn\'t check your sign-in. Try again.')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   signal?.addEventListener('abort', () => controller.abort())

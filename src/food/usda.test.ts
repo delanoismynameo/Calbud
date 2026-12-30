@@ -226,11 +226,11 @@ describe('searchUsda kind option', () => {
     expect(body.kind).toBe('generic')
   })
 
-  it('without a token it fetches nothing and returns no results', async () => {
+  it('without a token it fetches nothing and throws a sign-in error', async () => {
     const mockFetch = vi.fn(async () => new Response(JSON.stringify({ foods: [] })))
-    const results = await searchUsda('oatmeal', { fetchFn: mockFetch as unknown as typeof fetch })
+    await expect(searchUsda('oatmeal', { fetchFn: mockFetch as unknown as typeof fetch }))
+      .rejects.toThrow('Couldn\'t check your sign-in')
     expect(mockFetch).not.toHaveBeenCalled()
-    expect(results).toEqual([])
   })
 })
 
@@ -294,11 +294,11 @@ describe('lookupUsdaBarcode', () => {
       .rejects.toThrow('USDA barcode lookup failed (HTTP 429)')
   })
 
-  it('without a token it fetches nothing and returns null', async () => {
+  it('without a token it fetches nothing and throws a sign-in error', async () => {
     const mockFetch = vi.fn(async () => new Response(JSON.stringify({ foods: [] })))
-    const result = await lookupUsdaBarcode('12345678905', { fetchFn: mockFetch as unknown as typeof fetch })
+    await expect(lookupUsdaBarcode('12345678905', { fetchFn: mockFetch as unknown as typeof fetch }))
+      .rejects.toThrow('Couldn\'t check your sign-in')
     expect(mockFetch).not.toHaveBeenCalled()
-    expect(result).toBeNull()
   })
 })
 

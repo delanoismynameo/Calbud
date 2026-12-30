@@ -20,7 +20,7 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 }
 
-// The same data types src/food/usda.ts asks for, by kind.
+// The data types each kind asks USDA for; the app sends only the kind, so this is the only place they are set.
 const DATA_TYPES: Record<'generic' | 'branded', string[]> = {
   generic: ['Foundation', 'SR Legacy', 'Survey (FNDDS)'],
   branded: ['Branded'],
@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
   if (!apiKey) return reply(500, { error: 'USDA key not configured' })
 
   let body: { q?: unknown; kind?: unknown }
-  try { body = await req.json() } catch { return reply(400, { error: 'Send JSON' }) }
+  try { body = (await req.json()) ?? {} } catch { return reply(400, { error: 'Send JSON' }) }
   const q = typeof body.q === 'string' ? body.q.trim().slice(0, 100) : ''
   if (q === '') return reply(400, { error: 'Send q' })
   const kind: 'generic' | 'branded' = body.kind === 'branded' ? 'branded' : 'generic'

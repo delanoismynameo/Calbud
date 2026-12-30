@@ -18,10 +18,10 @@ describe('searchFoods', () => {
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
-  it('without a sign-in token it asks neither source; with one it asks both', async () => {
+  it('without a sign-in token it asks neither source and fails with a sign-in error; with one it asks both', async () => {
     const urls: string[] = []
     const fetchFn: typeof fetch = (url) => { urls.push(String(url)); return Promise.resolve(makeUsdaResponse([])) }
-    await searchFoods('oatmeal', { fetchFn })
+    await expect(searchFoods('oatmeal', { fetchFn })).rejects.toThrow('Couldn\'t check your sign-in')
     expect(urls).toHaveLength(0)
     await searchFoods('oatmeal', { fetchFn, token: 'tok' })
     expect(urls).toHaveLength(3)

@@ -49,6 +49,12 @@ export async function deleteSavedBarcodeFoodAndLookupOriginal(
     const warning = sourceMismatch(offFood, usdaFood)
     return warning ? { ...offFood, crossCheck: warning } : offFood
   }
+  // Nothing found: if a source failed (for example the sign-in token was missing), surface that
+  // instead of letting the caller read the null as "no match".
+  if (!offFood && !usdaFood) {
+    if (off.status === 'rejected') throw off.reason
+    if (usda.status === 'rejected') throw usda.reason
+  }
   return offFood ?? usdaFood ?? null
 }
 
