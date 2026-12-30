@@ -170,6 +170,21 @@ http.createServer((req, res) => {
         .catch(() => send(res, 502, { error: 'Open Food Facts did not answer' }))
       return
     }
+    // The usda-search Edge Function: same search as supabase/functions/usda-search, asked of the real USDA.
+    if (url.pathname === '/functions/v1/usda-search' && req.method === 'POST') {
+      if (!/^Bearer \S+/.test(req.headers.authorization || '')) return send(res, 401, { error: 'Sign in first' })
+      const { q = '', kind = 'generic' } = JSON.parse(body || '{}')
+      const dataTypes = kind === 'branded' ? ['Branded'] : ['Foundation', 'SR Legacy', 'Survey (FNDDS)']
+      const usdaKey = process.env.USDA_API_KEY || 'DEMO_KEY'
+      fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(usdaKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: String(q), dataType: dataTypes, pageSize: 25 }),
+      })
+        .then((r) => r.ok ? r.json().then((d) => send(res, 200, { foods: d.foods ?? [] })) : send(res, 502, { error: `USDA answered ${r.status}` }))
+        .catch(() => send(res, 502, { error: 'USDA did not answer' }))
+      return
+    }
     const single = (req.headers.accept || '').includes('vnd.pgrst.object')
     const table = url.pathname.match(/^\/rest\/v1\/(profiles|households)$/)?.[1]
     if (table) {

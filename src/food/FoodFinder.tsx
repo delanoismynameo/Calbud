@@ -10,7 +10,7 @@ import { normalizeBarcode } from './barcode'
 import { lookupBarcode } from './off'
 import { lookupUsdaBarcode } from './usda'
 import { matchesBrand } from './brand'
-import { usdaApiKey } from './search'
+import { supabase } from '../lib/supabase'
 import { sourceMismatch, sourceLabel } from './crossCheck'
 import { findHouseholdFoodByBarcode } from './householdBarcode'
 import { useProfile } from '../household/useProfile'
@@ -93,7 +93,8 @@ export default function FoodFinder({ onPick, onCreate }: { onPick: (food: FoodRe
       const saved = profile?.household_id ? await findHouseholdFoodByBarcode(profile.household_id, code) : null
       let food = saved
       if (!food) {
-        const [off, usda] = await Promise.allSettled([lookupBarcode(code), lookupUsdaBarcode(code, { apiKey: usdaApiKey() })])
+        const { data: sessionData } = await supabase.auth.getSession()
+        const [off, usda] = await Promise.allSettled([lookupBarcode(code), lookupUsdaBarcode(code, { token: sessionData.session?.access_token })])
         const offFood = off.status === 'fulfilled' ? off.value : null
         const usdaFood = usda.status === 'fulfilled' ? usda.value : null
         if (offFood && usdaFood) {

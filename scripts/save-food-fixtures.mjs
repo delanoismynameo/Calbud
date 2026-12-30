@@ -1,6 +1,6 @@
-﻿// Downloads real API responses into the repo's fixture folder (pretty-printed, trimmed to 5 results).
+// Downloads real API responses into the repo's fixture folder (pretty-printed, trimmed to 5 results).
 // Usage: node scripts/save-food-fixtures.mjs . off|usda
-// The USDA key is read from <repo>/.env.local (VITE_USDA_API_KEY) or falls back to DEMO_KEY; it is never printed.
+// The USDA key is read from USDA_API_KEY in <repo>/.env.push-secrets, then the environment, or falls back to DEMO_KEY; it is never printed.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import path from 'node:path'
 
@@ -32,8 +32,8 @@ if (which === 'off') {
 }
 
 if (which === 'usda-branded') {
-  const envFile = path.join(repo, '.env.local')
-  const key = (existsSync(envFile) ? readFileSync(envFile, 'utf8').match(/^VITE_USDA_API_KEY=(.+)$/m)?.[1]?.trim() : undefined) || 'DEMO_KEY'
+  const secretsFile = path.join(repo, '.env.push-secrets')
+  const key = (existsSync(secretsFile) ? readFileSync(secretsFile, 'utf8').match(/^USDA_API_KEY=(.+)$/m)?.[1]?.trim() : undefined) || process.env.USDA_API_KEY || 'DEMO_KEY'
   for (const q of ['oatmeal', 'greek yogurt']) {
     const body = { query: q, dataType: ['Branded'], pageSize: 5 }
     const data = await get(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${key}`, {
@@ -44,10 +44,10 @@ if (which === 'usda-branded') {
 }
 
 if (which === 'usda') {
-  const envFile = path.join(repo, '.env.local')
-  const fromEnv = existsSync(envFile) ? readFileSync(envFile, 'utf8').match(/^VITE_USDA_API_KEY=(.+)$/m)?.[1]?.trim() : undefined
-  const key = fromEnv || 'DEMO_KEY'
-  console.log('using', fromEnv ? 'key from .env.local' : 'DEMO_KEY')
+  const secretsFile = path.join(repo, '.env.push-secrets')
+  const fromFile = existsSync(secretsFile) ? readFileSync(secretsFile, 'utf8').match(/^USDA_API_KEY=(.+)$/m)?.[1]?.trim() : undefined
+  const key = fromFile || process.env.USDA_API_KEY || 'DEMO_KEY'
+  console.log('using', fromFile ? 'key from .env.push-secrets' : process.env.USDA_API_KEY ? 'key from the environment' : 'DEMO_KEY')
   for (const q of ['egg', 'banana']) {
     const body = { query: q, dataType: ['Foundation', 'SR Legacy', 'Survey (FNDDS)'], pageSize: 5 }
     const data = await get(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${key}`, {

@@ -1,5 +1,6 @@
 import type { FoodResult } from './types'
 import { extrasFromUsda } from './extras'
+import { supabaseUrl, supabaseKey } from '../lib/env'
 
 interface UsdaFoodNutrient {
   nutrientId: number
@@ -171,21 +172,17 @@ export function normalizeUsdaFood(raw: unknown): FoodResult | null {
 
 export async function searchUsda(
   query: string,
-  { apiKey, fetchFn = fetch, signal, kind }: { apiKey: string; fetchFn?: typeof fetch; signal?: AbortSignal; kind?: 'generic' | 'branded' },
+  { token, baseUrl = supabaseUrl, fetchFn = fetch, signal, kind = 'generic' }: { token?: string; baseUrl?: string; fetchFn?: typeof fetch; signal?: AbortSignal; kind?: 'generic' | 'branded' },
 ): Promise<FoodResult[]> {
-  const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(apiKey)}`
+  const q = query.trim()
+  // The USDA key stays in the usda-search Edge Function, which needs the signed-in user's token.
+  if (q === '' || !token) return []
 
-  const dataType: string[] = kind === 'branded' ? ['Branded'] : ['Foundation', 'SR Legacy', 'Survey (FNDDS)']
-
-  const res = await fetchFn(url, {
+  const res = await fetchFn(`${baseUrl}/functions/v1/usda-search`, {
     method: 'POST',
     signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query,
-      dataType,
-      pageSize: 25,
-    }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: supabaseKey },
+    body: JSON.stringify({ q, kind }),
   })
 
   if (!res.ok) {
@@ -202,18 +199,20 @@ export async function searchUsda(
 // The packaged food whose barcode (gtinUpc) is exactly this code, or null. USDA only searches by text, so the code is searched as text and the results are checked.
 export async function lookupUsdaBarcode(
   code: string,
-  { apiKey, fetchFn = fetch, signal }: { apiKey: string; fetchFn?: typeof fetch; signal?: AbortSignal },
+  { token, baseUrl = supabaseUrl, fetchFn = fetch, signal }: { token?: string; baseUrl?: string; fetchFn?: typeof fetch; signal?: AbortSignal },
 ): Promise<FoodResult | null> {
+  const c = code.trim()
+  if (c === '' || !token) return null
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   signal?.addEventListener('abort', () => controller.abort())
   let res: Response
   try {
-    res = await fetchFn('https://api.nal.usda.gov/fdc/v1/foods/search?api_key=' + encodeURIComponent(apiKey), {
+    res = await fetchFn(`${baseUrl}/functions/v1/usda-search`, {
       method: 'POST',
       signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: code, dataType: ['Branded'], pageSize: 25 }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: supabaseKey },
+      body: JSON.stringify({ q: c, kind: 'branded' }),
     })
   } finally {
     clearTimeout(timer)
@@ -221,7 +220,7 @@ export async function lookupUsdaBarcode(
   if (!res.ok) throw new Error('USDA barcode lookup failed (HTTP ' + res.status + ')')
   const data = await res.json() as unknown
   if (typeof data !== 'object' || data === null || !Array.isArray((data as Record<string, unknown>).foods)) return null
-  const want = code.replace(/^0+/, '')
+  const want = c.replace(/^0+/, '')
   for (const raw of (data as Record<string, unknown>).foods as readonly unknown[]) {
     const gtin = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).gtinUpc : undefined
     if (typeof gtin === 'string' && gtin.trim().replace(/^0+/, '') === want) return normalizeUsdaFood(raw)

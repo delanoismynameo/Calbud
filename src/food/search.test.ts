@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { searchFoods, usdaApiKey } from './search'
+import { searchFoods } from './search'
 
 function makeUsdaResponse(foods: unknown[]) {
   return new Response(JSON.stringify({ foods }), { status: 200 })
@@ -18,16 +18,15 @@ describe('searchFoods', () => {
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
-  it('with a sign-in token it also asks Open Food Facts; without one, only USDA', async () => {
+  it('without a sign-in token it asks neither source; with one it asks both', async () => {
     const urls: string[] = []
     const fetchFn: typeof fetch = (url) => { urls.push(String(url)); return Promise.resolve(makeUsdaResponse([])) }
     await searchFoods('oatmeal', { fetchFn })
-    expect(urls).toHaveLength(2)
-    expect(urls.every((u) => u.includes('api.nal.usda.gov'))).toBe(true)
-    urls.length = 0
-    await searchFoods('oatmeal', { fetchFn, offToken: 'tok' })
+    expect(urls).toHaveLength(0)
+    await searchFoods('oatmeal', { fetchFn, token: 'tok' })
     expect(urls).toHaveLength(3)
     expect(urls.filter((u) => u.includes('/functions/v1/off-search'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes('/functions/v1/usda-search'))).toHaveLength(2)
   })
 
   it('Open Food Facts results join USDA ones; when it fails, USDA still shows with a note', async () => {
@@ -35,10 +34,10 @@ describe('searchFoods', () => {
     const hit = { code: '2', product_name: 'Oatmeal Squares', brands: ['Quaker'], nutriments: { 'energy-kcal_100g': 380, proteins_100g: 10, carbohydrates_100g: 80, fat_100g: 5 } }
     const routed = (offOk: boolean): typeof fetch => (url) => Promise.resolve(
       String(url).includes('off-search') ? (offOk ? makeOffResponse([hit]) : new Response('', { status: 502 })) : makeUsdaResponse([usda]))
-    const both = await searchFoods('oatmeal', { fetchFn: routed(true), offToken: 'tok' })
+    const both = await searchFoods('oatmeal', { fetchFn: routed(true), token: 'tok' })
     expect(both.results.map((r) => r.source).sort()).toEqual(['off', 'usda'])
     expect(both.errors).toEqual([])
-    const usdaOnly = await searchFoods('oatmeal', { fetchFn: routed(false), offToken: 'tok' })
+    const usdaOnly = await searchFoods('oatmeal', { fetchFn: routed(false), token: 'tok' })
     expect(usdaOnly.results.map((r) => r.source)).toEqual(['usda'])
     expect(usdaOnly.errors).toEqual(['Open Food Facts: search failed (HTTP 502)'])
   })
@@ -49,8 +48,8 @@ describe('searchFoods', () => {
     const hits = Array.from({ length: 20 }, (_, i) => ({ code: String(900 + i), product_name: `Greek Yogurt Cup ${i}`, brands: ['Chobani'], nutriments: { 'energy-kcal_100g': 90, proteins_100g: 9, carbohydrates_100g: 5, fat_100g: 2 } }))
     const fetchFn: typeof fetch = (url, init) => Promise.resolve(
       String(url).includes('off-search') ? makeOffResponse(hits)
-        : makeUsdaResponse(String(init?.body).includes('Branded') ? branded : []))
-    const { results } = await searchFoods('chobani greek yogurt', { fetchFn, offToken: 'tok' })
+        : makeUsdaResponse(String(init?.body).includes('"branded"') ? branded : []))
+    const { results } = await searchFoods('chobani greek yogurt', { fetchFn, token: 'tok' })
     expect(results).toHaveLength(30)
     expect(results.slice(0, 4).map((r) => r.source)).toEqual(['usda', 'off', 'usda', 'off'])
     expect(results.filter((r) => r.source === 'off')).toHaveLength(15)
@@ -80,16 +79,14 @@ describe('searchFoods', () => {
       ],
     }
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = JSON.parse(String(init?.body))
-      const isGeneric = body.dataType?.includes('Foundation') || body.dataType?.includes('SR Legacy')
-      const isBranded = body.dataType?.includes('Branded')
-      if (isGeneric) return makeUsdaResponse([usdaGenericFood])
-      if (isBranded) return makeUsdaResponse([usdaBrandedFood])
-      return makeOffResponse([])
+      if (body.kind === 'branded') return makeUsdaResponse([usdaBrandedFood])
+      return makeUsdaResponse([usdaGenericFood])
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('food', { fetchFn: mockFetch })
+    const results = await searchFoods('food', { fetchFn: mockFetch, token: 'tok' })
 
     expect(results.results.length).toBe(2)
     expect(results.results[0].name).toBe('Generic Food')
@@ -109,16 +106,14 @@ describe('searchFoods', () => {
       ],
     }
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = JSON.parse(String(init?.body))
-      const isGeneric = body.dataType?.includes('Foundation') || body.dataType?.includes('SR Legacy')
-      const isBranded = body.dataType?.includes('Branded')
-      if (isGeneric) return new Response('Server Error', { status: 500 })
-      if (isBranded) return makeUsdaResponse([usdaBrandedFood])
-      return makeOffResponse([])
+      if (body.kind === 'branded') return makeUsdaResponse([usdaBrandedFood])
+      return new Response('Server Error', { status: 500 })
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('oatmeal', { fetchFn: mockFetch })
+    const results = await searchFoods('oatmeal', { fetchFn: mockFetch, token: 'tok' })
 
     expect(results.results.length).toBe(1)
     expect(results.errors.length).toBe(1)
@@ -137,14 +132,14 @@ describe('searchFoods', () => {
       ],
     }
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = JSON.parse(String(init?.body))
-      const isGeneric = body.dataType?.includes('Foundation') || body.dataType?.includes('SR Legacy')
-      if (isGeneric) return makeUsdaResponse([usdaGenericFood])
+      if (body.kind === 'generic') return makeUsdaResponse([usdaGenericFood])
       return new Response('Server Error', { status: 500 })
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('oatmeal', { fetchFn: mockFetch })
+    const results = await searchFoods('oatmeal', { fetchFn: mockFetch, token: 'tok' })
 
     expect(results.results.length).toBe(1)
     expect(typeof results.errors[0]).toBe('string')
@@ -156,7 +151,7 @@ describe('searchFoods', () => {
       return new Response('Server Error', { status: 500 })
     }) as unknown as typeof fetch
 
-    await expect(searchFoods('oatmeal', { fetchFn: mockFetch })).rejects.toThrow('Basic foods:')
+    await expect(searchFoods('oatmeal', { fetchFn: mockFetch, token: 'tok' })).rejects.toThrow('Basic foods:')
   })
 
   it('results are capped at 30', async () => {
@@ -182,16 +177,14 @@ describe('searchFoods', () => {
       ],
     }))
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = JSON.parse(String(init?.body))
-      const isGeneric = body.dataType?.includes('Foundation') || body.dataType?.includes('SR Legacy')
-      const isBranded = body.dataType?.includes('Branded')
-      if (isGeneric) return makeUsdaResponse(usdaFoods)
-      if (isBranded) return makeUsdaResponse(brandedFoods)
-      return makeOffResponse([])
+      if (body.kind === 'branded') return makeUsdaResponse(brandedFoods)
+      return makeUsdaResponse(usdaFoods)
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('food', { fetchFn: mockFetch })
+    const results = await searchFoods('food', { fetchFn: mockFetch, token: 'tok' })
     expect(results.results.length).toBe(30)
   })
 
@@ -220,16 +213,14 @@ describe('searchFoods', () => {
       ],
     }
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = JSON.parse(String(init?.body))
-      const isGeneric = body.dataType?.includes('Foundation') || body.dataType?.includes('SR Legacy')
-      const isBranded = body.dataType?.includes('Branded')
-      if (isGeneric) return makeUsdaResponse([usdaGenericFood])
-      if (isBranded) return makeUsdaResponse([usdaBrandedFood])
-      return makeOffResponse([])
+      if (body.kind === 'branded') return makeUsdaResponse([usdaBrandedFood])
+      return makeUsdaResponse([usdaGenericFood])
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('milk', { fetchFn: mockFetch })
+    const results = await searchFoods('milk', { fetchFn: mockFetch, token: 'tok' })
     expect(results.results.length).toBe(1)
   })
 
@@ -258,22 +249,17 @@ describe('searchFoods', () => {
     }
 
     const capturedQueries: string[] = []
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       if (init?.body) {
         const body = JSON.parse(String(init.body))
-        capturedQueries.push(body.query)
+        capturedQueries.push(body.q)
+        if (body.kind === 'branded') return makeUsdaResponse([usdaBrandedFood])
       }
-      const isGeneric = init && (init.body ? JSON.parse(String(init.body)).dataType?.includes('Foundation') : false)
-      // Check body differently since init comes in as a property
-      const body = init?.body ? JSON.parse(String(init.body)) : null
-      const isGenericQuery = body?.dataType?.includes('Foundation') || body?.dataType?.includes('SR Legacy')
-      const isBrandedQuery = body?.dataType?.includes('Branded')
-      if (isGenericQuery) return makeUsdaResponse([usdaGenericFood])
-      if (isBrandedQuery) return makeUsdaResponse([usdaBrandedFood])
-      return makeOffResponse([])
+      return makeUsdaResponse([usdaGenericFood])
     }) as unknown as typeof fetch
 
-    await searchFoods('Steamed vegetables', { fetchFn: mockFetch })
+    await searchFoods('Steamed vegetables', { fetchFn: mockFetch, token: 'tok' })
 
     expect(capturedQueries[0]).toBe('vegetables')
     expect(capturedQueries[1]).toBe('Steamed vegetables')
@@ -314,28 +300,18 @@ describe('searchFoods', () => {
       ],
     }
 
-    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('off-search')) return makeOffResponse([])
       const body = init?.body ? JSON.parse(String(init.body)) : null
-      const isGeneric = body?.dataType?.includes('Foundation') || body?.dataType?.includes('SR Legacy')
-      const isBranded = body?.dataType?.includes('Branded')
-      if (isGeneric) return makeUsdaResponse([usdaGenericFood, usdaGenericFood2])
-      if (isBranded) return makeUsdaResponse([usdaBrandedFood])
-      return makeOffResponse([])
+      if (body?.kind === 'branded') return makeUsdaResponse([usdaBrandedFood])
+      return makeUsdaResponse([usdaGenericFood, usdaGenericFood2])
     }) as unknown as typeof fetch
 
-    const results = await searchFoods('steamed vegetables', { fetchFn: mockFetch })
+    const results = await searchFoods('steamed vegetables', { fetchFn: mockFetch, token: 'tok' })
 
     expect(results.results[0].name).toBe('Steamed Mixed Vegetables')
     expect(results.results[1].name).toBe('Classic mixed vegetables, cooked')
     expect(results.results[2].name).toBe('Babyfood, vegetables, mix vegetables junior')
-  })
-})
-
-describe('usdaApiKey', () => {
-  it('returns the env var when non-empty or default', () => {
-    const key = usdaApiKey()
-    expect(typeof key).toBe('string')
-    expect(key.length).toBeGreaterThan(0)
   })
 })
 
@@ -358,37 +334,35 @@ describe('searchFoods with a brand', () => {
 
   it('makes one USDA packaged-food search, plus Open Food Facts with a token', async () => {
     const { bodies, fetchFn } = capture([])
-    await searchFoods('greek yogurt', { fetchFn, brand: 'Kirkland Signature' })
-    expect(bodies).toHaveLength(1)
-    expect(bodies[0].dataType).toEqual(['Branded'])
-    expect(bodies[0].query).toBe('+kirkland +signature greek yogurt')
+    await searchFoods('greek yogurt', { fetchFn, brand: 'Kirkland Signature', token: 'tok' })
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0].kind).toBe('branded')
+    expect(bodies[0].q).toBe('+kirkland +signature greek yogurt')
     expect(bodies[0]).not.toHaveProperty('brandOwner')
-    bodies.length = 0
-    await searchFoods('greek yogurt', { fetchFn, brand: 'Kirkland Signature', offToken: 'tok' })
     expect(bodies).toContainEqual({ q: 'greek yogurt', brand: 'Kirkland Signature' })
   })
 
   it('keeps only foods of that brand', async () => {
     const { fetchFn } = capture([food(1, 'Greek Yogurt', 'Chobani'), food(2, 'Greek Yogurt', 'Fage'), food(3, 'Oikos Greek Yogurt', 'Oikos', 'Danone US, LLC')])
-    const { results } = await searchFoods('greek yogurt', { fetchFn, brand: 'chobani' })
+    const { results } = await searchFoods('greek yogurt', { fetchFn, brand: 'chobani', token: 'tok' })
     expect(results.map((r) => r.brand)).toEqual(['Chobani'])
   })
 
   it('a brand alone lists that brand\'s foods', async () => {
     const { bodies, fetchFn } = capture([food(1, 'Ultra-Filtered Milk', 'fairlife')])
-    const { results } = await searchFoods('', { fetchFn, brand: 'fairlife', offToken: 'tok' })
+    const { results } = await searchFoods('', { fetchFn, brand: 'fairlife', token: 'tok' })
     expect(bodies).toContainEqual({ q: '', brand: 'fairlife' })
     expect(results.map((r) => r.name)).toEqual(['Ultra-Filtered Milk'])
   })
 
   it('a failed brand search throws when both sources fail', async () => {
     const fetchFn = vi.fn(async () => new Response('', { status: 500 })) as unknown as typeof fetch
-    await expect(searchFoods('milk', { fetchFn, brand: 'fairlife' })).rejects.toThrow('Packaged foods')
+    await expect(searchFoods('milk', { fetchFn, brand: 'fairlife', token: 'tok' })).rejects.toThrow('Packaged foods')
   })
 
   it('a 1-letter brand is ignored, so the search runs as usual', async () => {
     const { bodies, fetchFn } = capture([])
-    await searchFoods('oatmeal', { fetchFn, brand: 'q' })
-    expect(bodies).toHaveLength(2)
+    await searchFoods('oatmeal', { fetchFn, brand: 'q', token: 'tok' })
+    expect(bodies.filter((b) => b.kind !== undefined)).toHaveLength(2)
   })
 })

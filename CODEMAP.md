@@ -96,7 +96,7 @@ A calorie and meal-prep app for a household of two, built with React 19, TypeScr
 - `recipe.ts` (tested): ingredientGrams, recipeTotals, recipeError, recipeFood, cleanRecipe; types: RecipeTotals
 - `recipeDraft.ts` (tested): readAmount, startAmount, ingredientUnit, ingredientLine, yieldFrom. _Reading a typed number: trim, replace one ',' with '.', Number(). Usable when finite and > 0; otherwise null._
 - `rows.ts` (tested): foodRow, mealLogRow
-- `search.ts` (tested): usdaApiKey, searchFoods
+- `search.ts` (tested): searchFoods
 - `servingCheck.ts` (tested): servingWarning. _A plain-words warning when a food's serving looks wrong, or null when it looks fine._
 - `storage.ts` (tested): PHOTO_BUCKET, SIGNED_URL_SECONDS, newPhotoPath, isPhotoPath, shrunkSize, shrinkPhoto, uploadPhoto, signedPhotoUrl, deletePhotoIfUnused, setFoodPhoto. _The household's own photos live in a private Storage bucket, one folder per household: <household id>/<random id>.jpg. foods.photo_url and…_
 - `types.ts`: types: FoodSource, FoodResult, Ingredient, RecipeYield, Recipe

@@ -5,7 +5,6 @@ import { foodResultFromRow } from './recents'
 import { foodRow } from './rows'
 import { lookupBarcode } from './off'
 import { lookupUsdaBarcode } from './usda'
-import { usdaApiKey } from './search'
 import { sourceMismatch } from './crossCheck'
 
 // The household's own saved version of a food, found by its barcode. Any failure (for example
@@ -37,9 +36,10 @@ export async function deleteSavedBarcodeFoodAndLookupOriginal(
   if (deleteError) throw new Error(deleteError.message)
 
   // Look up the original in Open Food Facts and USDA (same pattern as FoodFinder)
+  const { data: sessionData } = await supabase.auth.getSession()
   const [off, usda] = await Promise.allSettled([
     lookupBarcode(barcode),
-    lookupUsdaBarcode(barcode, { apiKey: usdaApiKey() }),
+    lookupUsdaBarcode(barcode, { token: sessionData.session?.access_token }),
   ])
 
   const offFood = off.status === 'fulfilled' ? off.value : null

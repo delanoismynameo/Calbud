@@ -4,12 +4,6 @@ import { splitQuery, rankResults } from './rank'
 import { brandQuery, matchesBrand } from './brand'
 import type { FoodResult } from './types'
 
-export function usdaApiKey(): string {
-  const raw = import.meta.env.VITE_USDA_API_KEY as unknown as string | undefined
-  if (raw == null || raw === '') return 'DEMO_KEY'
-  return raw
-}
-
 function dedupKey(r: FoodResult): string {
   const name = (r.name ?? '').trim().toLowerCase()
   const brand = (r.brand ?? '').trim().toLowerCase()
@@ -53,29 +47,27 @@ async function merged(sources: Source[], { lead = 0, keep = () => true }: { lead
 }
 
 /**
- * USDA's basic and packaged foods plus Open Food Facts' packaged foods (US products). OFF goes
- * through the off-search Edge Function, which needs the signed-in user's `offToken`; without one
- * only USDA is searched.
+ * USDA's basic and packaged foods plus Open Food Facts' packaged foods (US products). Both sources go
+ * through Edge Functions (the USDA API key stays on the server), which need the signed-in user's
+ * `token`; without one the search finds nothing.
  */
 export async function searchFoods(
   query: string,
   {
-    apiKey,
     fetchFn = fetch,
     signal,
     brand = '',
-    offToken,
-  }: { apiKey?: string; fetchFn?: typeof fetch; signal?: AbortSignal; brand?: string; offToken?: string },
+    token,
+  }: { token?: string; fetchFn?: typeof fetch; signal?: AbortSignal; brand?: string },
 ): Promise<{ results: FoodResult[]; errors: string[] }> {
   const trimmed = query.trim()
-  const key = apiKey ?? usdaApiKey()
   const off = (words: string, offBrand = ''): Source[] =>
-    offToken ? [{ label: 'Open Food Facts', run: searchOff(words, { brand: offBrand, token: offToken, fetchFn, signal }) }] : []
+    token ? [{ label: 'Open Food Facts', run: searchOff(words, { brand: offBrand, token, fetchFn, signal }) }] : []
 
   // With a brand: only packaged foods from that brand, and a brand alone (no food words) lists its products.
   if (brandQuery(brand, '') !== '') {
     const { results, errors } = await merged([
-      { label: 'Packaged foods', run: searchUsda(brandQuery(brand, trimmed), { apiKey: key, fetchFn, signal, kind: 'branded' }) },
+      { label: 'Packaged foods', run: searchUsda(brandQuery(brand, trimmed), { token, fetchFn, signal, kind: 'branded' }) },
       ...off(trimmed, brand),
     ], { keep: (r) => matchesBrand(brand, r) })
     return { results: rankResults(results, trimmed || brand).slice(0, 30), errors }
@@ -87,8 +79,8 @@ export async function searchFoods(
 
   const { core } = splitQuery(trimmed)
   const { results, errors } = await merged([
-    { label: 'Basic foods', run: searchUsda(core, { apiKey: key, fetchFn, signal, kind: 'generic' }) },
-    { label: 'Packaged foods', run: searchUsda(trimmed, { apiKey: key, fetchFn, signal, kind: 'branded' }) },
+    { label: 'Basic foods', run: searchUsda(core, { token, fetchFn, signal, kind: 'generic' }) },
+    { label: 'Packaged foods', run: searchUsda(trimmed, { token, fetchFn, signal, kind: 'branded' }) },
     ...off(trimmed),
   ], { lead: 1 })
   return { results: rankResults(results, trimmed).slice(0, 30), errors }

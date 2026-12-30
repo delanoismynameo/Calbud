@@ -64,31 +64,32 @@ describe('normalizeUsdaFood', () => {
     expect(result).toBeNull()
   })
 
-  it('searchUsda sends a POST with correct body and URL', async () => {
+  it('searchUsda POSTs the query and kind to the usda-search function with the token', async () => {
     const mockFetch = vi.fn(async (_url, _init) => {
       return new Response(JSON.stringify({ foods: [] }), { status: 200 })
     })
 
-    await searchUsda('eggs', { apiKey: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch })
+    await searchUsda('eggs', { token: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch })
 
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const callArgs = (mockFetch.mock.calls[0] as [string, RequestInit])
-    expect(callArgs[0]).toContain('api_key=TEST_KEY')
+    expect(callArgs[0]).toContain('/functions/v1/usda-search')
+    const headers = callArgs[1].headers as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer TEST_KEY')
     const body = JSON.parse(callArgs[1].body as string)
-    expect(body.query).toBe('eggs')
-    expect(body.pageSize).toBe(25)
-    expect(body.dataType).toEqual(['Foundation', 'SR Legacy', 'Survey (FNDDS)'])
+    expect(body.q).toBe('eggs')
+    expect(body.kind).toBe('generic')
     expect(callArgs[1].method).toBe('POST')
   })
 
-  it('on a 403 searchUsda throws and the message does not contain the key', async () => {
+  it('on a 403 searchUsda throws and the message does not contain the token', async () => {
     const { searchUsda } = await import('./usda')
     const mockFetch: typeof fetch = async () => new Response('Forbidden', { status: 403 })
 
-    const err = await searchUsda('eggs', { apiKey: 'SECRET_KEY_123', fetchFn: mockFetch }).catch((e: unknown) => e)
+    const err = await searchUsda('eggs', { token: 'SECRET_TOKEN_123', fetchFn: mockFetch }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
     expect((err as Error).message).toBe('USDA search failed (HTTP 403)')
-    expect((err as Error).message).not.toContain('SECRET_KEY_123')
+    expect((err as Error).message).not.toContain('SECRET_TOKEN_123')
   })
 })
 
@@ -194,30 +195,42 @@ describe('normalize branded foods', () => {
 })
 
 describe('searchUsda kind option', () => {
-  it("with kind: 'branded', the POST body has dataType ['Branded']", async () => {
+  it("with kind: 'branded', it POSTs { q, kind: 'branded' } to the usda-search function with the token", async () => {
     const mockFetch = vi.fn(async (_url, _init) => {
       return new Response(JSON.stringify({ foods: [] }), { status: 200 })
     })
 
-    await searchUsda('oatmeal', { apiKey: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch, kind: 'branded' })
+    await searchUsda('oatmeal', { token: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch, kind: 'branded' })
 
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const callArgs = (mockFetch.mock.calls[0] as [string, RequestInit])
+    expect(callArgs[0]).toContain('/functions/v1/usda-search')
+    const headers = callArgs[1].headers as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer TEST_KEY')
     const body = JSON.parse(callArgs[1].body as string)
-    expect(body.dataType).toEqual(['Branded'])
+    expect(body.q).toBe('oatmeal')
+    expect(body.kind).toBe('branded')
   })
 
-  it('default uses the three generic dataType values', async () => {
+  it('default kind is generic', async () => {
     const mockFetch = vi.fn(async (_url, _init) => {
       return new Response(JSON.stringify({ foods: [] }), { status: 200 })
     })
 
-    await searchUsda('eggs', { apiKey: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch })
+    await searchUsda('eggs', { token: 'TEST_KEY', fetchFn: mockFetch as unknown as typeof fetch })
 
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const callArgs = (mockFetch.mock.calls[0] as [string, RequestInit])
+    expect(callArgs[0]).toContain('/functions/v1/usda-search')
     const body = JSON.parse(callArgs[1].body as string)
-    expect(body.dataType).toEqual(['Foundation', 'SR Legacy', 'Survey (FNDDS)'])
+    expect(body.kind).toBe('generic')
+  })
+
+  it('without a token it fetches nothing and returns no results', async () => {
+    const mockFetch = vi.fn(async () => new Response(JSON.stringify({ foods: [] })))
+    const results = await searchUsda('oatmeal', { fetchFn: mockFetch as unknown as typeof fetch })
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(results).toEqual([])
   })
 })
 
@@ -249,7 +262,7 @@ describe('lookupUsdaBarcode', () => {
       ],
     }
     const mockFetch = vi.fn(async () => new Response(JSON.stringify(mockResponse)))
-    const result = await lookupUsdaBarcode('12345678905', { apiKey: 'TEST', fetchFn: mockFetch as unknown as typeof fetch })
+    const result = await lookupUsdaBarcode('12345678905', { token: 'TEST', fetchFn: mockFetch as unknown as typeof fetch })
     expect(result).not.toBeNull()
     expect(result!.sourceId).toBe('222')
   })
@@ -271,14 +284,21 @@ describe('lookupUsdaBarcode', () => {
       ],
     }
     const mockFetch = vi.fn(async () => new Response(JSON.stringify(mockResponse)))
-    const result = await lookupUsdaBarcode('12345678905', { apiKey: 'TEST', fetchFn: mockFetch as unknown as typeof fetch })
+    const result = await lookupUsdaBarcode('12345678905', { token: 'TEST', fetchFn: mockFetch as unknown as typeof fetch })
     expect(result).toBeNull()
   })
 
   it('rejects with an error when the response status is 429', async () => {
     const mockFetch = vi.fn(async () => new Response('Too Many Requests', { status: 429 }))
-    await expect(lookupUsdaBarcode('12345678905', { apiKey: 'TEST', fetchFn: mockFetch as unknown as typeof fetch }))
+    await expect(lookupUsdaBarcode('12345678905', { token: 'TEST', fetchFn: mockFetch as unknown as typeof fetch }))
       .rejects.toThrow('USDA barcode lookup failed (HTTP 429)')
+  })
+
+  it('without a token it fetches nothing and returns null', async () => {
+    const mockFetch = vi.fn(async () => new Response(JSON.stringify({ foods: [] })))
+    const result = await lookupUsdaBarcode('12345678905', { fetchFn: mockFetch as unknown as typeof fetch })
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(result).toBeNull()
   })
 })
 
